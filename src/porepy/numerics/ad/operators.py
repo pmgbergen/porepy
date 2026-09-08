@@ -444,7 +444,7 @@ class Operator:
 
     def value_and_jacobian(
         self, equation_system: pp.ad.EquationSystem, state: Optional[np.ndarray] = None
-    ) -> SparseJacAdArray:
+    ) -> AdArrayBase:
         """Evaluate the residual and Jacobian matrix for a given solution.
 
         DEPRECATED: This method is deprecated. Use the `evaluate` method of
@@ -902,7 +902,7 @@ class Operator:
             )
 
     def _parse_other(self, other):
-        if isinstance(other, SparseJacAdArray):
+        if isinstance(other, AdArrayBase):
             # This may happen when using nested pp.ad.Function.
             return [self, other]
         elif isinstance(other, pp.ad.AbstractFunction):
