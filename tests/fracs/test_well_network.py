@@ -79,6 +79,35 @@ def _infer_dimension_from_fractures(fractures: list[pp.Fracture]) -> int:
     return 2 if isinstance(fractures[0], pp.LineFracture) else 3
 
 
+def _create_domain(nd: int = 3) -> pp.Domain:
+    """Create a domain for the given ambient dimension.
+
+    Parameters:
+        nd: Ambient dimension of the domain. Must be 2 or 3.
+
+    Raises:
+        ValueError: If nd is not 2 or 3.
+
+    Returns:
+        A porepy Domain object with the specified ambient dimension.
+
+    """
+    if nd == 2:
+        box = {"xmin": -5.0, "xmax": 5.0, "ymin": -5.0, "ymax": 5.0}
+    elif nd == 3:
+        box = {
+            "xmin": -5.0,
+            "xmax": 5.0,
+            "ymin": -5.0,
+            "ymax": 5.0,
+            "zmin": -5.0,
+            "zmax": 5.0,
+        }
+    else:
+        raise ValueError(f"Unsupported ambient dimension: {nd}. Must be 2 or 3.")
+    return pp.Domain(box)
+
+
 # MARK: 3D and 2D fracture and well factories for test cases ---
 
 
@@ -564,12 +593,7 @@ def _generate_mesh_make_assertions(
 ) -> None:
     nd = _infer_dimension_from_fractures(case.fractures)
 
-    box = {"xmin": -5.0, "xmax": 5.0, "ymin": -5.0, "ymax": 5.0}
-    if nd == 3:
-        box["zmin"] = -5.0
-        box["zmax"] = 5.0
-
-    domain = pp.Domain(box)
+    domain = _create_domain(nd=nd)
     fracture_network = pp.create_fracture_network(case.fractures, domain=domain)
     well_network = pp.WellNetwork3d(case.wells, domain)
 
@@ -830,16 +854,7 @@ def _mesh_with_constraints(
     """Set up a 3d domain with the given fractures (some of which may be meshing
     constraints) and mesh a well network into it.
     """
-    domain = pp.Domain(
-        {
-            "xmin": -5.0,
-            "xmax": 5.0,
-            "ymin": -5.0,
-            "ymax": 5.0,
-            "zmin": -5.0,
-            "zmax": 5.0,
-        }
-    )
+    domain = _create_domain(nd=3)
     fracture_network = pp.create_fracture_network(fractures, domain=domain)
     mdg = pp.create_mdg(
         "simplex",
@@ -906,24 +921,19 @@ def test_well_cell_size_is_respected(well_cell_size: float) -> None:
     """
     length = 8.0
     well = _make_well_3d(0, [(0.0, 0.0, -4.0), (0.0, 0.0, 4.0)])
-    domain = pp.Domain(
-        {
-            "xmin": -5.0,
-            "xmax": 5.0,
-            "ymin": -5.0,
-            "ymax": 5.0,
-            "zmin": -5.0,
-            "zmax": 5.0,
-        }
-    )
+    domain = _create_domain(nd=3)
     fracture_network = pp.create_fracture_network([], domain=domain)
-    mdg = pp.create_mdg("simplex", {"cell_size": 5.0}, fracture_network=fracture_network)
+    mdg = pp.create_mdg(
+        "simplex", {"cell_size": 5.0}, fracture_network=fracture_network
+    )
     well_network = WellNetwork3d([well], domain)
     well_mdg = well_network.mesh(fracture_network, mdg, {"cell_size": well_cell_size})
 
     (well_grid,) = well_mdg.subdomains(dim=1)
     # Cells must not be larger than the requested size, and the size must be actually
-    # approached (not merely satisfied by an over-refined mesh).
+    # approached (not merely satisfied by an over-refined mesh). NOTE: The thresholding
+    # is solid for now, but this cannot be guaranteed under future changes to gmsh.
+    # Still, it seems worthwhile to use such tests for now.
     assert np.all(well_grid.cell_volumes <= well_cell_size * (1 + 1e-6))
     assert well_grid.num_cells >= length / well_cell_size
     assert well_grid.num_cells <= 2 * length / well_cell_size
