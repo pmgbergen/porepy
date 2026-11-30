@@ -32,7 +32,7 @@ AQAAAACAAAAQAAAADgAAAA==eJxjYIAARigNAAAYAAI=
 AQAAAACAAAAQAAAACwAAAA==eJxjYEAFAAAQAAE=
 </DataArray>
 <DataArray type="Float64" Name="interface_darcy_flux" format="binary">
-AQAAAACAAAAQAAAADQAAAA==eJxjYEAGH+wBAi8BMA==
+AQAAAACAAAAQAAAAFQAAAA==eJx7xfRX/9t7510MYPDBHgBAGwYq
 </DataArray>
 <DataArray type="Int64" Name="interface_id" format="binary">
 AQAAAACAAAAQAAAADgAAAA==eJxjYYAAFigNAABwAAk=
