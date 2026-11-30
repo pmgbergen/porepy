@@ -896,3 +896,34 @@ def test_well_crossing_constraint_and_fracture() -> None:
     sd_pair = mdg.interface_to_subdomain_pair(well_fracture_interfaces[0])
     fracture_side = [sd for sd in sd_pair if sd.dim == 2][0]
     assert fracture_side.frac_num == 1
+
+
+@pytest.mark.parametrize("well_cell_size", [5.0, 1.0, 0.5])
+def test_well_cell_size_is_respected(well_cell_size: float) -> None:
+    """The cell size given in the well meshing arguments should control the size of
+    the well cells (gmsh only accepts size constraints on points, so this guards
+    against the constraint being silently ignored).
+    """
+    length = 8.0
+    well = _make_well_3d(0, [(0.0, 0.0, -4.0), (0.0, 0.0, 4.0)])
+    domain = pp.Domain(
+        {
+            "xmin": -5.0,
+            "xmax": 5.0,
+            "ymin": -5.0,
+            "ymax": 5.0,
+            "zmin": -5.0,
+            "zmax": 5.0,
+        }
+    )
+    fracture_network = pp.create_fracture_network([], domain=domain)
+    mdg = pp.create_mdg("simplex", {"cell_size": 5.0}, fracture_network=fracture_network)
+    well_network = WellNetwork3d([well], domain)
+    well_mdg = well_network.mesh(fracture_network, mdg, {"cell_size": well_cell_size})
+
+    (well_grid,) = well_mdg.subdomains(dim=1)
+    # Cells must not be larger than the requested size, and the size must be actually
+    # approached (not merely satisfied by an over-refined mesh).
+    assert np.all(well_grid.cell_volumes <= well_cell_size * (1 + 1e-6))
+    assert well_grid.num_cells >= length / well_cell_size
+    assert well_grid.num_cells <= 2 * length / well_cell_size
