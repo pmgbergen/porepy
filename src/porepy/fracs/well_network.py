@@ -526,7 +526,14 @@ def _set_mesh_size(wells: Sequence[GmshEntity], cell_size: float) -> None:
         wells: List of GmshEntity objects corresponding to the wells.
         cell_size: Mesh size to set for the well entities.
     """
-    gmsh.model.mesh.set_size([(w.dim, t) for w in wells for t in w.tags], cell_size)
+    # Gmsh only handles size constraints on points (dimension 0), and silently ignores
+    # other entities. Hence, apply the size to the boundary points of the well lines.
+    # Points shared between segments (kinks) are included only once.
+    dim_tags = [(w.dim, t) for w in wells for t in w.tags]
+    points = gmsh.model.get_boundary(
+        dim_tags, combined=False, oriented=False, recursive=True
+    )
+    gmsh.model.mesh.set_size(sorted(set(points)), cell_size)
 
 
 def _generate_well_mesh(
