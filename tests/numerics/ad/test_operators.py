@@ -854,7 +854,7 @@ def test_partially_active_md_variable_not_supported(derivative: bool):
     restricted_indexer = equation_system.variable_indexer.construct_restricted_indexer(
         var.sub_vars[:1]
     )
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(NotImplementedError, match="partially disabled"):
         equation_system.evaluate(
             var, derivative=derivative, variable_indexer=restricted_indexer
         )
