@@ -359,13 +359,13 @@ class AdParser:
 
         """
         if isinstance(variable, pp.ad.MixedDimensionalVariable):
-            if any(
-                sub_var not in variable_indexer.indices for sub_var in variable.sub_vars
-            ):
-                return None
-            sub_indices = [
-                variable_indexer.indices[sub_var] for sub_var in variable.sub_vars
-            ]
+            # Look up each sub-variable once; None signifies that it is not covered.
+            sub_indices: list[np.ndarray] = []
+            for sub_var in variable.sub_vars:
+                ind = variable_indexer.indices.get(sub_var)
+                if ind is None:
+                    return None
+                sub_indices.append(ind)
             if len(sub_indices) == 0:
                 return np.zeros(0, dtype=int)
             return np.concatenate(sub_indices)
