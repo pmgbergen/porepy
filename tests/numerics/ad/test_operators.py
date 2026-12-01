@@ -107,7 +107,7 @@ class TestCopyOperatorTree:
             self.equation_system.evaluate(self.c),
             self.equation_system.evaluate(self.c_copy),
         )
-        assert np.allclose(
+        np.testing.assert_allclose(
             self.equation_system.evaluate(self.c),
             self.equation_system.evaluate(self.c_deepcopy),
         )
@@ -243,7 +243,9 @@ def test_ad_operator_unary_minus_parsing():
     sp_array2 = pp.ad.SparseArray(mat2, source=space, target=space)
     equation_system = pp.ad.EquationSystem(pp.MixedDimensionalGrid())
     op = sp_array1 + sp_array2
-    assert np.allclose(equation_system.evaluate(-op, None).data, -(mat1 + mat2).data)
+    np.testing.assert_allclose(
+        equation_system.evaluate(-op, None).data, -(mat1 + mat2).data
+    )
 
 
 def test_time_dependent_array():
@@ -310,37 +312,41 @@ def test_time_dependent_array():
 
     # Evaluate each of the Ad objects, verify that they have the expected values.
     sd_array_top_eval = sd_array_top.parse(mdg)
-    assert np.allclose(sd_array_top_eval, 2)
+    np.testing.assert_allclose(sd_array_top_eval, 2)
 
     sd_array_eval = sd_array.parse(mdg)
     # Check the values at the different subdomains separately. This assumes that the
     # subdomains are ordered with the higher dimension first.
-    assert np.allclose(sd_array_eval[: sd_array_top_eval.size], 2)
-    assert np.allclose(sd_array_eval[sd_array_top_eval.size :], 1)
+    np.testing.assert_allclose(sd_array_eval[: sd_array_top_eval.size], 2)
+    np.testing.assert_allclose(sd_array_eval[sd_array_top_eval.size :], 1)
     # The interface.
     intf_val = intf_array.parse(mdg)
-    assert np.allclose(intf_val, 1)
+    np.testing.assert_allclose(intf_val, 1)
     # Boundary grids.
     bg_sizes = [bg.num_cells for bg in mdg.boundaries()]
     bg_val = bg_array.parse(mdg)
-    assert np.allclose(bg_val[: bg_sizes[0]], 2)
-    assert np.allclose(bg_val[bg_sizes[0] :], 1)
+    np.testing.assert_allclose(bg_val[: bg_sizes[0]], 2)
+    np.testing.assert_allclose(bg_val[bg_sizes[0] :], 1)
 
     # Evaluate at previous time steps
 
     # The value is the same on both subdomains, so we can check them together.
     sd_prev_timestep = sd_array.previous_timestep()
-    assert np.allclose(sd_prev_timestep.parse(mdg), 0)
+    np.testing.assert_allclose(sd_prev_timestep.parse(mdg), 0)
 
     sd_top_prev_timestep = sd_array_top.previous_timestep()
-    assert np.allclose(sd_top_prev_timestep.parse(mdg), 0)
+    np.testing.assert_allclose(sd_top_prev_timestep.parse(mdg), 0)
 
     intf_prev_timestep = intf_array.previous_timestep()
-    assert np.allclose(intf_prev_timestep.parse(mdg), np.arange(intf_val.size))
+    np.testing.assert_allclose(intf_prev_timestep.parse(mdg), np.arange(intf_val.size))
 
     bg_val_prev_timestep = bg_array.previous_timestep().parse(mdg)
-    assert np.allclose(bg_val_prev_timestep[: bg_sizes[0]], np.arange(bg_sizes[0]))
-    assert np.allclose(bg_val_prev_timestep[bg_sizes[0] :], np.arange(bg_sizes[1]))
+    np.testing.assert_allclose(
+        bg_val_prev_timestep[: bg_sizes[0]], np.arange(bg_sizes[0])
+    )
+    np.testing.assert_allclose(
+        bg_val_prev_timestep[bg_sizes[0] :], np.arange(bg_sizes[1])
+    )
 
     # Create and evaluate a time-dependent array that is a function of neither
     # subdomains nor interfaces.
@@ -459,7 +465,7 @@ def test_ad_variable_evaluation():
         va, ja = a.val, a.jac
         vb, jb = b.val, b.jac
 
-        assert np.allclose(va, vb)
+        np.testing.assert_allclose(va, vb)
         assert ja.shape == jb.shape
         d = ja - jb
         if d.data.size > 0:
@@ -584,16 +590,16 @@ def test_ad_variable_evaluation():
             for g in subdomains
         ]
     )
-    assert np.allclose(
+    np.testing.assert_allclose(
         true_iterate[inds_var], equation_system.evaluate(var_ad, state=true_iterate)
     )
 
     # Check evaluation when no state is passed to the parser, and information must
     # instead be glued together from the MixedDimensionalGrid
-    assert np.allclose(true_iterate[inds_var], equation_system.evaluate(var_ad))
+    np.testing.assert_allclose(true_iterate[inds_var], equation_system.evaluate(var_ad))
 
     # Evaluate the equation using the double iterate
-    assert np.allclose(
+    np.testing.assert_allclose(
         2 * true_iterate[inds_var],
         equation_system.evaluate(var_ad, state=double_iterate),
     )
@@ -602,11 +608,11 @@ def test_ad_variable_evaluation():
     prev_var_ad = var_ad.previous_timestep()
     prev_evaluated = equation_system.evaluate(prev_var_ad)
     assert isinstance(prev_evaluated, np.ndarray)
-    assert np.allclose(true_state[inds_var], prev_evaluated)
+    np.testing.assert_allclose(true_state[inds_var], prev_evaluated)
 
     # Also check that state values given to the ad parser are ignored for previous
     # values
-    assert np.allclose(
+    np.testing.assert_allclose(
         prev_evaluated, equation_system.evaluate(prev_var_ad, state=double_iterate)
     )
 
@@ -627,7 +633,7 @@ def test_ad_variable_evaluation():
             for var in variable_interfaces
         ]
     )
-    assert np.allclose(
+    np.testing.assert_allclose(
         true_iterate[interface_inds],
         interface_values,
     )
@@ -640,15 +646,15 @@ def test_ad_variable_evaluation():
     ind1 = equation_system.dofs_of(equation_system.get_variables([var], [g]))
     ind2 = equation_system.dofs_of(equation_system.get_variables([var2], [g]))
 
-    assert np.allclose(
+    np.testing.assert_allclose(
         true_iterate[ind1], equation_system.evaluate(v1, state=true_iterate)
     )
-    assert np.allclose(
+    np.testing.assert_allclose(
         true_iterate[ind2], equation_system.evaluate(v2, state=true_iterate)
     )
 
     v1_prev = v1.previous_timestep()
-    assert np.allclose(
+    np.testing.assert_allclose(
         true_state[ind1], equation_system.evaluate(v1_prev, state=true_iterate)
     )
 
@@ -706,7 +712,7 @@ def test_variable_combinations(grids, variables):
                 values = pp.get_solution_values(
                     name=var.name, data=data, time_step_index=0
                 )
-                assert np.allclose(expr.val, values)
+                np.testing.assert_allclose(expr.val, values)
                 # Check that the Jacobian matrix has the right number of columns.
                 assert expr.sparse_jac.shape[1] == equation_system.num_dofs()
 
@@ -721,7 +727,7 @@ def test_variable_combinations(grids, variables):
             )
             vals.append(values)
 
-        assert np.allclose(expr.val, np.hstack([v for v in vals]))
+        np.testing.assert_allclose(expr.val, np.hstack([v for v in vals]))
         # Check that the Jacobian matrix size is correct.
         assert expr.sparse_jac.shape[1] == equation_system.num_dofs()
 
@@ -760,16 +766,23 @@ def test_variable_combinations(grids, variables):
                 # Jacobian matrix size is set according to the dof manager.
                 assert expr.sparse_jac.shape[1] == num_dofs
 
+                # Expected value: The values of the merged variable, with the values of
+                # the single-grid variable added at the rows of the grid in question.
                 mv_dofs = equation_system.dofs_of([mv])
                 var_dofs = equation_system.dofs_of([var])
                 expected_val = state[mv_dofs]
                 expected_val[rows] += state[var_dofs]
-                assert np.allclose(expr.val, expected_val)
+                np.testing.assert_allclose(expr.val, expected_val)
 
+                # Expected Jacobian: The identity with respect to the dofs of the merged
+                # variable, plus the identity with respect to the dofs of the
+                # single-grid variable, placed in the rows of the grid in question.
                 expected_jac = sps.csr_matrix(
                     (np.ones(nr), (np.arange(nr), mv_dofs)), shape=(nr, num_dofs)
                 ) + sps.csr_matrix((data, (rows, var_dofs)), shape=(nr, num_dofs))
-                assert np.allclose(expr.sparse_jac.toarray(), expected_jac.toarray())
+                np.testing.assert_allclose(
+                    expr.sparse_jac.toarray(), expected_jac.toarray()
+                )
 
 
 def _equation_system_with_cell_variable(
@@ -922,47 +935,49 @@ def test_time_differentiation():
     sd = mdg.subdomains(dim=mdg.dim_max())[0]
     var_1 = equation_system.get_variables(["foo"], [sd])[0]
     dt_var_1 = pp.ad.dt(var_1, time_step)
-    assert np.allclose(equation_system.evaluate(dt_var_1), 2)
+    np.testing.assert_allclose(equation_system.evaluate(dt_var_1), 2)
 
     # Also test the time difference function
     diff_var_1 = pp.ad.time_increment(var_1)
-    assert np.allclose(equation_system.evaluate(diff_var_1), 2 * ts)
+    np.testing.assert_allclose(equation_system.evaluate(diff_var_1), 2 * ts)
 
     # Differentiate the time dependent array residing on the subdomain
     array = pp.ad.TimeDependentDenseArray(name="bar", domains=[sd])
     dt_array = pp.ad.dt(array, time_step)
-    assert np.allclose(equation_system.evaluate(dt_array), -0.5)
+    np.testing.assert_allclose(equation_system.evaluate(dt_array), -0.5)
 
     # Combine the parameter array and the variable. This is a test that operators that
     # are not leaves are differentiated correctly.
     var_array = var_1 * array
     dt_var_array = pp.ad.dt(var_array, time_step)
-    assert np.allclose(equation_system.evaluate(dt_var_array), 2.5)
+    np.testing.assert_allclose(equation_system.evaluate(dt_var_array), 2.5)
     # Also test the time increment function
     diff_var_array = pp.ad.time_increment(var_array)
-    assert np.allclose(equation_system.evaluate(diff_var_array), 2.5 * ts)
+    np.testing.assert_allclose(equation_system.evaluate(diff_var_array), 2.5 * ts)
 
     # For good measure, add one more level of combination.
     var_array_2 = var_array + var_array
     dt_var_array = pp.ad.dt(var_array_2, time_step)
-    assert np.allclose(equation_system.evaluate(dt_var_array), 5)
+    np.testing.assert_allclose(equation_system.evaluate(dt_var_array), 5)
 
     # Also do a test of the mixed-dimensional variable.
     mvar = equation_system.md_variable("foo", [sd])
 
     dt_mvar = pp.ad.dt(mvar, time_step)
-    assert np.allclose(equation_system.evaluate(dt_mvar)[: sd.num_cells], 2)
-    assert np.allclose(equation_system.evaluate(dt_mvar)[sd.num_cells :], 0.5)
+    np.testing.assert_allclose(equation_system.evaluate(dt_mvar)[: sd.num_cells], 2)
+    np.testing.assert_allclose(equation_system.evaluate(dt_mvar)[sd.num_cells :], 0.5)
 
     # Test the time increment function
     diff_mvar = pp.ad.time_increment(mvar)
-    assert np.allclose(equation_system.evaluate(diff_mvar)[: sd.num_cells], 2 * ts)
-    assert np.allclose(equation_system.evaluate(diff_mvar)[sd.num_cells :], ts)
+    np.testing.assert_allclose(
+        equation_system.evaluate(diff_mvar)[: sd.num_cells], 2 * ts
+    )
+    np.testing.assert_allclose(equation_system.evaluate(diff_mvar)[sd.num_cells :], ts)
 
     # Make a combined operator with the mixed-dimensional variable, test this.
     dt_mvar = pp.ad.dt(mvar * mvar, time_step)
-    assert np.allclose(equation_system.evaluate(dt_mvar)[: sd.num_cells], 4)
-    assert np.allclose(equation_system.evaluate(dt_mvar)[sd.num_cells :], 0.5)
+    np.testing.assert_allclose(equation_system.evaluate(dt_mvar)[: sd.num_cells], 4)
+    np.testing.assert_allclose(equation_system.evaluate(dt_mvar)[sd.num_cells :], 0.5)
 
 
 def geometry_information(
@@ -1032,8 +1047,10 @@ def test_ad_discretization_class():
 
     # Compare values under parsing. Note we need to pick out the diagonal, due to the
     # way parsing makes block matrices.
-    assert np.allclose(known_val, discr_ad.foobar().parse(mdg).diagonal())
-    assert np.allclose(known_sub_val, sub_discr_ad.foobar().parse(mdg).diagonal())
+    np.testing.assert_allclose(known_val, discr_ad.foobar().parse(mdg).diagonal())
+    np.testing.assert_allclose(
+        known_sub_val, sub_discr_ad.foobar().parse(mdg).diagonal()
+    )
 
 
 class _MockDiscretization:
