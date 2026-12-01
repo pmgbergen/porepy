@@ -252,17 +252,17 @@ class AdParser:
             derivative is True.
 
         """
+        if not derivative:
+            # We don't need Ad arrays at all here, and thereby not the distinction
+            # between the diagonal and sparse representation either.
+            return self._values_without_derivatives(
+                self._indexed_variables_in_operator_tree(op_list, variable_indexer),
+                state,
+            )
+
         diagonal_variables, sparse_variables = self._classify_variables(
             op_list, variable_indexer
         )
-
-        if not derivative:
-            # We don't need Ad arrays at all here. This avoids the cost of constructing
-            # SparseJacAdArrays or DiagonalJacAdArrays for all variables in the system.
-            return self._values_without_derivatives(
-                {**diagonal_variables, **sparse_variables}, state
-            )
-
         array_map: dict[pp.ad.Variable, pp.ad.AdArrayBase] = {}
         array_map.update(
             self._diagonal_representation_map(
