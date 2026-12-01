@@ -1490,8 +1490,7 @@ class EquationSystem:
         Returns:
             The operator evaluated on the current state. If the operator is a list, a
             list of evaluations is returned. If the derivative is requested, the
-            evaluation is returned as an Ad array, in either representation; use
-            its ``sparse_jac`` to get the Jacobian as a sparse matrix.
+            evaluation is returned as an Ad array.
 
         """
         # EK: Ignore a typing error regarding 'no overload variant of "evaluate" matches
