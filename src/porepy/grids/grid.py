@@ -1023,12 +1023,10 @@ class Grid:
                 The parameter must be provided if ``cell_wise`` is False. Will not be
                 applied if ``cell_wise`` is True.
 
-
         Raises:
             ValueError: If ``func`` is not provided when ``cell_wise`` is False.
 
         Returns:
-
             If ``cell_wise`` is True, the cell diameter for each cell,
             ``(shape=(num_cells))``. If ``cell_wise`` is False, the result of ``func``
             applied to the cell diameters.
