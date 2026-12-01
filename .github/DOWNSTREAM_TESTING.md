@@ -13,7 +13,7 @@ describes how it works and how to register a new repository.
 2. The workflow reads [downstream-repos.json](downstream-repos.json) and
    dispatches (`gh workflow run`) a dedicated workflow in each listed
    repository, passing the PR's head SHA and number.
-3. The downstream workflow installs that PorePy version, runs its tests, and
+3. The downstream workflow installs that PorePy version, runs its own tests, and
    reports back as a comment on the PorePy PR.
 
 The dispatch is fire-and-forget: a green run of the PorePy workflow only means
@@ -23,7 +23,7 @@ since they have no access to the required secret.
 
 ## Adding a downstream repository
 
-### 1. Add a dispatch-able workflow to the downstream repository
+### 1. Add a dispatchable workflow to the downstream repository
 
 The workflow must be triggered by `workflow_dispatch` with the following inputs
 (see the working examples in
@@ -39,7 +39,7 @@ The workflow must be triggered by `workflow_dispatch` with the following inputs
 
 The workflow should:
 
-- check out and install PorePy at `porepy_sha` (or `porepy_ref`), then run the
+- check out and install PorePy at `porepy_sha` or `porepy_ref`, then run the
   repository's tests;
 - if `porepy_pr_number` is set, report the result as a comment on that PorePy
   PR, using the token in the secret `DOWNSTREAM_DISPATCH_PAT`:
