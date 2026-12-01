@@ -45,7 +45,9 @@ PR 1795: Introduced EarlyStopCriterion in ModelRunner. Introduced
 PR 1794: Introduced typed interface pp.Metric for convergence metric instead of
     duck-typed pp.ConvergenceMetricType.
 PR 1793: Fix bug related to wrong placement of enthalpy advection Ad operator naming.
-PR 1786: The AdParser takes the DiagonalJacAdArray class into use.
+PR 1786: The AdParser takes the DiagonalJacAdArray class into use: Variables defined on
+    all subdomains with one degree of freedom per cell are represented by a DiagonalJacAdArray
+    when derivatives are tracked. The function pp.ad.initAdArrays is removed.
 PR 1785: Ad Operator functions, SurrogateOperator, EquationSystem and ArraySlicer
     accept DiagonalAdArray. SurrogateOperator assembles its Jacobian by the chain rule,
     and returns a DiagonalAdArray if all its arguments are diagonal.
@@ -80,6 +82,13 @@ PR 1794: All metrics return a dict. Previously it was float | dict. If the metri
     returned float before, use key "norm". Abstract class pp.LebesgueMetric is removed
     with no replacement. pp.ConvergenceMetricType are removed, use pp.Metric interface
     instead.
+PR 1786: The result of evaluating an Ad operator with derivatives (e.g.,
+    EquationSystem.evaluate, Operator.value_and_jacobian) can be a DiagonalJacAdArray
+    instead of a SparseJacAdArray. For a DiagonalJacAdArray, the attribute jac is a dense
+    2d array of the block diagonals, not a sparse matrix, so code that uses the result's
+    jac can fail, or silently give wrong results. Use the attribute sparse_jac, which
+    is a sparse matrix for all Ad arrays, instead. The function pp.ad.initAdArrays is
+    removed; use pp.ad.initialize_partial_ad_array or pp.ad.initialize_diagonal_ad_arrays.
 PR 1747: DenseAdArray, SparseAdArray must be initialized with OperatorSpace objects.
 Other Ad Operators are by default treated as mapping from and to the same grid, with one
 degree of freedom per cell. To change this default, explicit OperatorSpaces must be
