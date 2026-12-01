@@ -15,7 +15,6 @@ import numpy as np
 import scipy.sparse as sps
 
 import porepy as pp
-from porepy.numerics import ad
 
 from .operator_space import DomainType
 from .operators import Operations
@@ -288,8 +287,8 @@ class AdParser:
 
         Returns:
             Two dictionaries, for the variables suited for the diagonal and the sparse
-            representation, respectively. Each maps a variable to its indices in vectors
-            ordered by variable_indexer.
+            representation, respectively. Each dictionary maps the variables in its
+            group to their respective indices in vectors ordered by variable_indexer.
 
         """
         diagonal_variables = {}
