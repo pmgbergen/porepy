@@ -15,7 +15,6 @@ See documentation of class :class:`Grid` for further details.
 from __future__ import annotations
 
 import copy
-import itertools
 from functools import lru_cache
 from itertools import count
 from typing import Any, Callable, Optional, Union
@@ -1016,9 +1015,6 @@ class Grid:
                 If True, returns the cell diameters. If False, the parameter ``func``
                 must be provided to specify the aggregation function.
 
-                The requirement that ``func`` is provided is linked to technical
-                limitations of the implementation.
-
             func:
                 A function to apply to the computed diameters. Should operate on a 1d
                 numpy array and return a numpy array. For instance ``func=np.min`` will
@@ -1034,8 +1030,8 @@ class Grid:
         Returns:
 
             If ``cell_wise`` is True, the cell diameter for each cell,
-            ``(shape=(num_cells))``. If ``cell_wise`` is False, the maximum diameter of
-            all cells.
+            ``(shape=(num_cells))``. If ``cell_wise`` is False, the result of ``func``
+            applied to the cell diameters.
 
             If the dimension of the grid is zero, returns 0.
 
@@ -1049,95 +1045,39 @@ class Grid:
         if cell_wise and func is not None:
             warn("The parameter func is ignored when cell_wise is True")
 
-        def comb(n):
-            # Helper function to get all combinations of two elements in n.
-            return np.fromiter(
-                itertools.chain.from_iterable(itertools.combinations(n, 2)), n.dtype
-            ).reshape((2, -1), order="F")
-
-        def diam(n):
-            # Helper function to compute the diameter of a set of nodes.
-            return np.amax(
-                np.linalg.norm(self.nodes[:, n[0, :]] - self.nodes[:, n[1, :]], axis=0)
-            )
-
+        # Compute the diameter of each cell as the maximum distance between its nodes.
+        # To avoid a loop over the cells, we group the cells by their number of nodes,
+        # of which there are at most a few different cases per grid. All cells in a
+        # group are then treated at once.
         cn = self.cell_nodes()
+        num_nodes_per_cell = np.diff(cn.indptr)
+        cell_diameters = np.empty(self.num_cells)
+
+        for num_nodes_in_group in np.unique(num_nodes_per_cell):
+            cells = np.flatnonzero(num_nodes_per_cell == num_nodes_in_group)
+
+            # The nodes of cell c are stored in cn.indices, starting at position
+            # cn.indptr[c] and spanning num_nodes_in_group entries. We collect these
+            # positions for all cells in the group in an array with one row per cell.
+            positions = cn.indptr[cells, np.newaxis] + np.arange(num_nodes_in_group)
+            node_ind = cn.indices[positions]
+
+            # Coordinates of the nodes of each cell in the group, with shape
+            # (3, number of cells in the group, num_nodes_in_group).
+            coords = self.nodes[:, node_ind]
+
+            # Squared distances between all pairs of nodes, considering each pair only
+            # once. The square root is taken after the maximum.
+            first, second = np.triu_indices(num_nodes_in_group, 1)
+            dist_sq = np.sum((coords[:, :, first] - coords[:, :, second]) ** 2, axis=0)
+            cell_diameters[cells] = np.sqrt(np.max(dist_sq, axis=1))
 
         if cell_wise:
-            # Compute the diameter for each cell by 1) getting all node combinations for
-            # the cell and 2) computing the diameter of the cell. This implementation
-            # can likely be optimized using techniques similar to the ones used in
-            # the below else, but implementing this has not been a priority.
-            cell_diameters = np.array(
-                [
-                    diam(comb(cn.indices[cn.indptr[c] : cn.indptr[c + 1]]))
-                    for c in np.arange(self.num_cells)
-                ]
-            )
             return cell_diameters
 
         else:
-            # This is a faster implementation for the case where we only want the
-            # maximum diameter of all cells, e.g., during grid convergence studies.
-            # Compared to the implementation in the above if-statement, the idea is to
-            # get a unique combination of node pairs (thus considering only once those
-            # cases where two cells share a node pair, for instance along an edge), and
-            # then compute the diameter of only those node pairs. It should be possible
-            # to give a cell-wise diameter by using this technique, but that would
-            # require a mapping from the unique node pairs back to the cells (which
-            # could be trivial if all cells have equally many nodes, but will be more
-            # complex for general cases). This has not been prioritized, instead the
-            # cell-wise diameter is computed in the above if.
-
-            # Short-hand for the indices and indptr of the cell-to-node map.
-            ind = cn.indices
-            ptr = cn.indptr
-
-            # Profiling showed that constructing the combinations of indices (the nested
-            # calls to itertools in the above function comb) is quite slow. The
-            # combinations to be considered depend only on the number of nodes in each
-            # cell, and there will at most be a few different cases per grid. We
-            # therefore precompute all combinations for each unique number of nodes, and
-            # store these in the variable template.
-            num_nodes = np.diff(ptr)
-            template = {sz: comb(np.arange(sz)) for sz in np.unique(num_nodes)}
-
-            # Construct the indices of all node pairs in the grid. The indices of cell i
-            # start on ptr[i] and are formed by accessing the template for this number
-            # of cells.
-            all_node_pairs = np.hstack(
-                [ind[ptr[i] + template[sz]] for i, sz in enumerate(num_nodes)]
-            )
-
-            # Compute the diameter of each pair of nodes.
-            dist = np.linalg.norm(
-                self.nodes[:, all_node_pairs[0]] - self.nodes[:, all_node_pairs[1]],
-                axis=0,
-            )
-            # The cell diameter is the maximum of the distances associated to a cell. To
-            # find this, we first make an array of cell indices for all elements in
-            # dist. Spelled out: For each element in num_nodes (the number of nodes in
-            # each cell), create an array of cell indices (ci). The size of this array
-            # should be the number of node-node combinations within that cell (given by
-            # the number of columns in the corresponding template). Concatenate the
-            # arrays created for all cells by using np.hstack.
-            cell_index = np.hstack(
-                [np.full(template[sz].shape[1], ci) for ci, sz in enumerate(num_nodes)]
-            )
-            # Take the maximum over all distances associated with a cell. We will store
-            # the maximum in cell_diam.
-            cell_diam = np.zeros(self.num_cells)
-            # By numpy magic and copilot cleverness, the following two lines efficiently
-            # take the cell-wise maximum. It is equivalent to (but much faster than)
-            # the following code:
-            #   cell_diam = np.array([np.max(dist[cell_index == ci])
-            #                         for ci in range(self.num_cells)])
-            _, inverse_indices = np.unique(cell_index, return_inverse=True)
-            np.maximum.at(cell_diam, inverse_indices, dist)
-
             assert func is not None  # For mypy.
-            # Apply the function to the computed diameters.
-            return func(cell_diam)
+            return func(cell_diameters)
 
     def cell_faces_as_dense(self) -> np.ndarray:
         """Obtain the cell-face relation in the form of two rows, rather than a
