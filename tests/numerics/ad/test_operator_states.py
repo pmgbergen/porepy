@@ -123,12 +123,12 @@ class TestTimeDependentAndIterative:
             val_prev = self.equation_system.evaluate(op_prev, derivative=True)
             if operator_type == "dense" and not time_dependent:
                 # The dense array is not a function of the current approximation, so
-                # the jacobian should be zero.
-                np.testing.assert_allclose(val_prev.jac.data, 0)
+                # the Jacobian should be zero.
+                np.testing.assert_allclose(val_prev.sparse_jac.data, 0)
             else:
                 np.testing.assert_allclose(val_prev.val, i)
             if i > 0:
-                np.testing.assert_allclose(val_prev.jac.data, 0)
+                np.testing.assert_allclose(val_prev.sparse_jac.data, 0)
 
     @pytest.mark.parametrize("operator_type", ["variable", "dense"])
     def test_time_and_iterative_recursive_vs_direct(
@@ -344,7 +344,7 @@ class TestReferenceOperator:
         np.testing.assert_allclose(val.val, self._expected_reference(op_type))
         # The Jacobian should always be zero, since the reference operator is not a
         # function of the current approximation.
-        np.testing.assert_allclose(val.jac.data, 0.0)
+        np.testing.assert_allclose(val.sparse_jac.data, 0.0)
 
     @pytest.mark.parametrize("op_type", operator_types)
     @pytest.mark.parametrize("state", state_list)
@@ -364,7 +364,7 @@ class TestReferenceOperator:
 
         val = self.equation_system.evaluate(op_ref, derivative=True)
         np.testing.assert_allclose(val.val, expected)
-        np.testing.assert_allclose(val.jac.data, 0.0)
+        np.testing.assert_allclose(val.sparse_jac.data, 0.0)
 
     @pytest.mark.parametrize("op_type", operator_types)
     @pytest.mark.parametrize("state", state_list)
@@ -384,7 +384,7 @@ class TestReferenceOperator:
         np.testing.assert_allclose(
             pert_val.val, expected_val - self._expected_reference(op_type)
         )
-        np.testing.assert_allclose(pert_val.jac.data, expected_jac)
+        np.testing.assert_allclose(pert_val.sparse_jac.data, expected_jac)
 
     @pytest.mark.parametrize("op_type", operator_types)
     def test_time_difference_of_reference_is_zero(self, op_type):
