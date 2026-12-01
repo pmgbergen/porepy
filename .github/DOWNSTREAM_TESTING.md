@@ -10,24 +10,29 @@ describes how it works and how to register a new repository.
    setup files (`.github/workflows/trigger-downstream-tests.yml`,
    `.github/downstream-repos.json`) starts the workflow
    [trigger-downstream-tests.yml](workflows/trigger-downstream-tests.yml).
-2. The workflow reads [downstream-repos.json](downstream-repos.json) and
-   dispatches (`gh workflow run`) a dedicated workflow in each listed
-   repository, passing the PR's head SHA and number.
+2. The PorePy workflow reads [downstream-repos.json](downstream-repos.json) and, for
+   each listed repository in that file, triggers a downstream workflow which lives in that
+   repository (using `gh workflow run`; technically, the downstream workflow is
+   triggered by `workflow_dispatch`). PorePy passes the PR's head SHA and number as
+   inputs to the downstream workflow.
 3. The downstream workflow installs that PorePy version, runs its own tests, and
-   reports back as a comment on the PorePy PR.
+   automatically reports back as a comment on the PorePy PR that triggered the run.
 
-The dispatch is fire-and-forget: a green run of the PorePy workflow only means
-that the dispatch succeeded, not that the downstream tests passed. Downstream
-failures do not block merging. PRs from forks and from Dependabot are skipped,
-since they have no access to the required secret.
+The dispatch is fire-and-forget: a green run of the PorePy workflow only means that the
+dispatch succeeded, not that the downstream tests passed. A failed downstream test will
+show up in the Actions logs of the respective repository. Downstream failures do not
+block merging. PRs from forks and from Dependabot are skipped, since they have no access
+to the required secret.
 
 ## Adding a downstream repository
 
 ### 1. Add a dispatchable workflow to the downstream repository
 
-The workflow must be triggered by `workflow_dispatch` with the following inputs
-(see the working examples in
-[mpxa](https://github.com/pmgbergen/mpxa/blob/main/.github/workflows/porepy-integration-test.yml) and
+The downstream workflow lives in the downstream repository, not in PorePy, and must be
+triggered by `workflow_dispatch` so that PorePy can start it remotely. It must accept
+the following inputs (see the working examples in
+[mpxa](https://github.com/pmgbergen/mpxa/blob/main/.github/workflows/porepy-integration-test.yml)
+and
 [porepy-iterative-solvers](https://github.com/pmgbergen/porepy-iterative-solvers/blob/develop/.github/workflows/porepy-integration-test.yml)):
 
 | Input | Meaning |
@@ -37,7 +42,7 @@ The workflow must be triggered by `workflow_dispatch` with the following inputs
 | `porepy_pr_number` | PorePy PR to comment on; empty means no comment |
 | `trigger_event` | What triggered the dispatch (informational) |
 
-The workflow should:
+The downstream workflow should:
 
 - check out and install PorePy at `porepy_sha` or `porepy_ref`, then run the
   repository's tests;
@@ -85,9 +90,6 @@ new repository, an admin must:
   (comments), and if the comment calls return 403, also *Issues: Read and write*;
 - add the repository to the visibility list of the organization secret, so the
   downstream workflow can read it.
-
-Missing this step is the most common cause of failures: dispatch errors fail the
-PorePy workflow, while a missing comment shows up in the downstream run.
 
 The token expires; renewing it is a manual task.
 
