@@ -225,8 +225,11 @@ class AdParser:
         variable_indexer: pp.ad.VariableIndexer,
         derivative: bool = True,
     ) -> Mapping[pp.ad.Variable, np.ndarray | pp.ad.AdArrayBase]:
-        """Represent the active variables appearing in op_list in a mixed form.
+        """Create a mapping from  variables in op_list to a representation which is
+        suitable for evaluation.
 
+        If derivative is False, the variables are mapped to their values in state, as
+        numpy arrays. If derivative is True, the variables are mapped to AdArrays:
         Variables that are suited for a diagonal representation (see
         :func:`pp.ad.initialize_diagonal_ad_arrays`) receive this more efficient
         representation. The remaining variables share a single SparseJacAdArray,
@@ -353,7 +356,7 @@ class AdParser:
         Returns:
             The indices of the variable, or None if the variable is not covered by the
             indexer. A mixed-dimensional variable is only considered covered if all its
-            sub-variables are.
+            sub-variables are covered.
 
         """
         if isinstance(variable, pp.ad.MixedDimensionalVariable):
@@ -520,8 +523,7 @@ class AdParser:
             op: The operator to evaluate.
             ad_base: Mapping from each variable in the operator tree of op to its
                 representation, as produced by :meth:`_initialize_variables`. Values
-                are SparseJacAdArrays if the derivative is requested, and numpy arrays
-                if not.
+                are AdArrays if the derivative is requested, and numpy arrays if not.
             equation_system: The EquationSystem wherein the system state is defined.
             variable_indexer: The indexer that defines the arrangement in ad_base.
 

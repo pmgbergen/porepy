@@ -571,8 +571,9 @@ def test_initialize_diagonal_ad_arrays_unordered_indices():
     # Operations combining the two arrays should respect the same placement.
     product = diag_vars[0] * diag_vars[1]
     expected_jac = np.zeros((3, num_derivatives))
-    expected_jac[np.arange(3), indices[0]] = val_1
-    expected_jac[np.arange(3), indices[1]] = val_0
+    # Product has the form f = a * b, so df/dx = b and df/dy = a.
+    expected_jac[np.arange(3), indices[0]] = val_1  # Derivatives wrt first variable.
+    expected_jac[np.arange(3), indices[1]] = val_0  # Derivatives wrt second variable.
     assert np.allclose(product.sparse_jac.toarray(), expected_jac)
 
 
