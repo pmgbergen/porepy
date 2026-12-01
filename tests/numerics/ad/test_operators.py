@@ -843,6 +843,91 @@ def test_variable_representation_ignores_time_shifted_copies(expression):
     assert isinstance(representation, pp.ad.DiagonalJacAdArray)
 
 
+def test_indices_of_variable():
+    """Test the indices found for variables by AdParser._indices_of.
+
+    Variables covered by the indexer should be mapped to their indices, with the
+    indices of mixed-dimensional variables being the concatenated indices of the
+    sub-variables, in the order of the sub-variables. Variables that are not covered
+    by the indexer should be mapped to None. This holds also for a mixed-dimensional
+    variable of which only some sub-variables are covered.
+
+    """
+    equation_system, md_var = _equation_system_with_cell_variable(
+        [pp.CartGrid(np.array([4, 1])), pp.CartGrid(np.array([2, 2]))]
+    )
+    indexer = equation_system.variable_indexer
+    parser = equation_system._ad_parser
+    sub_0, sub_1 = md_var.sub_vars
+
+    # Fully covered variables.
+    ind_0 = parser._indices_of(sub_0, indexer)
+    ind_1 = parser._indices_of(sub_1, indexer)
+    np.testing.assert_array_equal(ind_0, np.arange(4))
+    np.testing.assert_array_equal(ind_1, 4 + np.arange(4))
+    np.testing.assert_array_equal(parser._indices_of(md_var, indexer), np.arange(8))
+
+    # A restricted indexer which covers only the first sub-variable.
+    restricted_indexer = indexer.construct_restricted_indexer([sub_0])
+    assert parser._indices_of(sub_1, restricted_indexer) is None
+    # The mixed-dimensional variable is only partially covered, so is not found.
+    assert parser._indices_of(md_var, restricted_indexer) is None
+    # The covered sub-variable is found, with the indices of the restricted indexer.
+    np.testing.assert_array_equal(
+        parser._indices_of(sub_0, restricted_indexer), np.arange(4)
+    )
+
+    # A restricted indexer which covers the sub-variables in reverse order. The
+    # mixed-dimensional variable should follow the ordering of its sub-variables, not
+    # that of the indexer.
+    reversed_indexer = indexer.construct_restricted_indexer([sub_1, sub_0])
+    expected = np.hstack(
+        [reversed_indexer.indices[sub_0], reversed_indexer.indices[sub_1]]
+    )
+    np.testing.assert_array_equal(
+        parser._indices_of(md_var, reversed_indexer), expected
+    )
+
+
+def test_is_diagonal_representable():
+    """Test which variables AdParser._is_diagonal_representable accepts.
+
+    Only variables defined on all subdomains, with a single degree of freedom per cell,
+    are suited for the diagonal representation. Variables defined on interfaces, on a
+    subset of the subdomains, or with more than one degree of freedom per cell should be
+    rejected.
+
+    """
+    mdg, _ = pp.mdg_library.square_with_orthogonal_fractures(
+        "cartesian", {"cell_size": 0.5}, fracture_indices=[1]
+    )
+    assert len(mdg.subdomains()) > 1 and len(mdg.interfaces()) > 0
+    equation_system = pp.ad.EquationSystem(mdg)
+    equation_system.create_variables("scalar", {GridEntity.cells: 1}, mdg.subdomains())
+    equation_system.create_variables("vector", {GridEntity.cells: 2}, mdg.subdomains())
+    equation_system.create_variables(
+        "interface", {GridEntity.cells: 1}, interfaces=mdg.interfaces()
+    )
+    is_representable = equation_system._ad_parser._is_diagonal_representable
+
+    # One degree of freedom per cell on all subdomains.
+    assert is_representable(equation_system.md_variable("scalar"))
+
+    # Defined on only some subdomains. This holds both for a mixed-dimensional variable
+    # restricted to a subset of the subdomains, and for the atomic variables.
+    assert not is_representable(
+        equation_system.md_variable("scalar", mdg.subdomains(dim=mdg.dim_max()))
+    )
+    for sub_var in equation_system.md_variable("scalar").sub_vars:
+        assert not is_representable(sub_var)
+
+    # More than one degree of freedom per cell.
+    assert not is_representable(equation_system.md_variable("vector"))
+
+    # Defined on interfaces.
+    assert not is_representable(equation_system.md_variable("interface"))
+
+
 @pytest.mark.parametrize("derivative", [True, False])
 def test_partially_active_md_variable_not_supported(derivative: bool):
     """Evaluating a mixed-dimensional variable of which only some sub-variables are
