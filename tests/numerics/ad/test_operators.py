@@ -901,7 +901,9 @@ def test_is_diagonal_representable():
     mdg, _ = pp.mdg_library.square_with_orthogonal_fractures(
         "cartesian", {"cell_size": 0.5}, fracture_indices=[1]
     )
-    assert len(mdg.subdomains()) > 1 and len(mdg.interfaces()) > 0
+    # Make sure that the grid has more than one subdomain, and at least one interface,
+    # so that the tests below are meaningful.
+    assert len(mdg.subdomains()) == 2 and len(mdg.interfaces()) == 1
     equation_system = pp.ad.EquationSystem(mdg)
     equation_system.create_variables("scalar", {GridEntity.cells: 1}, mdg.subdomains())
     equation_system.create_variables("vector", {GridEntity.cells: 2}, mdg.subdomains())
