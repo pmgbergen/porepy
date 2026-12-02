@@ -693,7 +693,7 @@ class TestTpsaTailoredGrid:
                 target_rows = target_faces_vector
             else:
                 target_rows = target_faces_scalar
-            assert np.allclose(computed[target_rows], known)
+            np.testing.assert_allclose(computed[target_rows], known)
 
     def test_discretization_interior_cells(self):
         """Construct a tpsa discretization on a grid consisting of two cells, compare
