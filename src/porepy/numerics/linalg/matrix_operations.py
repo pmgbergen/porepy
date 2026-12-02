@@ -444,12 +444,11 @@ class ArraySlicer:
     can give significant speedups for large matrices.
 
     Example:
-        Let y be a numpy array, scipy sparse matrix, or an Ad array, with size, say,
-        4. That is, if y is a 1d numpy array, it has shape (4,), if it is an Ad array,
-        its value attribute has shape (4,), and if it is a sparse
-        matrix (or a numpy array of more than one dimension, though that case is not a
-        primary motivation for the slicer), it has 4 rows, while the number of columns
-        is arbitrary. The slicer
+        Let y be a numpy array, scipy sparse matrix, or an Ad array, with size, say, 4.
+        That is, if y is a 1d numpy array, it has shape (4,), if it is an Ad array, its
+        value attribute has shape (4,), and if it is a sparse matrix (or a numpy array
+        of more than one dimension, though that case is not a primary motivation for the
+        slicer), it has 4 rows, while the number of columns is arbitrary. The slicer
         then permits the following classes of operations:
 
         1. Restrict y to elements 0 and 2:

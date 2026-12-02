@@ -142,8 +142,8 @@ class AdParser:
 
         Returns:
             The value, or value and Jacobian combined in an Ad array, of the operator
-                op, or a list of values, or Ad arrays if op is a list. The Ad arrays can
-                be in either representation, SparseJacAdArray or DiagonalJacAdArray.
+            op, or a list of values, or Ad arrays if op is a list. The Ad arrays can be
+            in either representation, SparseJacAdArray or DiagonalJacAdArray.
 
         """
         # Get the state of the system, if not provided.
