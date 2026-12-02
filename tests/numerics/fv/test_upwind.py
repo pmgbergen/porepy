@@ -359,11 +359,11 @@ class TestUpwind:
 
         rtol = 1e-15
         atol = rtol
-        assert np.allclose(lhs.todense(), lhs_known, rtol, atol)
+        np.testing.assert_allclose(lhs.todense(), lhs_known, rtol, atol)
         if bc_type == "dir":
             # retrieve extra references
             rhs_known = self._rhs_collection[test_name]
-            assert np.allclose(rhs, rhs_known, rtol, atol)
+            np.testing.assert_allclose(rhs, rhs_known, rtol, atol)
 
     def test_upwind_default_boundary_condition(self):
         """Test Upwind discretization with no boundary condition provided."""
@@ -527,9 +527,9 @@ class TestMixedDimensionalUpwind:
         interfaces.
         """
         atol = rtol = 1e-15
-        assert np.allclose(lhs, lhs_ref, rtol, atol)
-        assert np.allclose(rhs, rhs_ref, rtol, atol)
-        assert np.allclose(theta, theta_ref, rtol, atol)
+        np.testing.assert_allclose(lhs, lhs_ref, rtol, atol)
+        np.testing.assert_allclose(rhs, rhs_ref, rtol, atol)
+        np.testing.assert_allclose(theta, theta_ref, rtol, atol)
 
     """Test the case of 2d domain with 1d fractures."""
 
