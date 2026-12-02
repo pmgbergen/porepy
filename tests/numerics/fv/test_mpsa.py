@@ -144,14 +144,14 @@ def test_partial_discretization_specified_nodes(cell_id: int, discretization_mat
         [partial_stress, partial_bound],
         [stress_full, bound_stress_full],
     ):
-        assert np.allclose(
+        np.testing.assert_allclose(
             partial.todense()[active_faces_nd],
             full.todense()[active_faces_nd],
         )
         # For partial update, only the active faces should be nonzero. Force these to
         # zero and check that the rest is zero.
         _fvutils.remove_nonlocal_contribution(active_faces_nd, 1, partial)
-        assert np.allclose(partial.data, 0)
+        np.testing.assert_allclose(partial.data, 0)
 
 
 def test_partial_discretization_one_cell_at_a_time():
@@ -431,7 +431,7 @@ class TestUpdateMpsaDiscretization(TestMpsaExactReproduction):
                 data_0[pp.DISCRETIZATION_MATRICES][keyword][key]
                 - data_1[pp.DISCRETIZATION_MATRICES][keyword][key]
             )
-            assert np.allclose(diff.data, 0)
+            np.testing.assert_allclose(diff.data, 0)
 
     def test_no_change_input(self):
         """
@@ -453,7 +453,7 @@ class TestUpdateMpsaDiscretization(TestMpsaExactReproduction):
         discr.discretize(g, data)
         for i, key in enumerate(matrix_keys):
             diff = matrices_old[i] - data[pp.DISCRETIZATION_MATRICES][keyword][key]
-            assert np.allclose(diff.data, 0)
+            np.testing.assert_allclose(diff.data, 0)
 
     def test_cart_2d(self):
         """When not changing the parameters, the output should equal the input."""
@@ -472,7 +472,7 @@ class TestUpdateMpsaDiscretization(TestMpsaExactReproduction):
         discr.discretize(g, data)
         for i, key in enumerate(matrix_keys):
             diff = matrices_old[i] - data[pp.DISCRETIZATION_MATRICES][keyword][key]
-            assert np.allclose(diff.data, 0)
+            np.testing.assert_allclose(diff.data, 0)
 
     def test_changing_bc(self):
         """
@@ -718,7 +718,9 @@ class TestCreateBoundRhs:
         bound_rhs_b = pp.Mpsa("")._create_bound_rhs(bc_sub, be, st, g, True)
 
         # rhs should not be affected by basis transform
-        assert np.allclose(bound_rhs_b.toarray(), bound_rhs.toarray())
+        np.testing.assert_allclose(
+            bound_rhs_b.toarray(), bound_rhs.toarray(), equal_nan=False
+        )
 
 
 class TestMpsaRotation:
@@ -824,7 +826,7 @@ class TestMpsaRotation:
         u_b = np.linalg.solve(A_b.toarray(), b_b)
 
         # Assert that solutions are the same
-        assert np.allclose(u, u_b)
+        np.testing.assert_allclose(u, u_b, equal_nan=False)
 
     def run_test(self, g, basis, bc):
         g.compute_geometry()
@@ -861,7 +863,7 @@ class TestMpsaRotation:
 
         u_b = np.linalg.solve(A_b.toarray(), b_b)
         # Assert that solutions are the same
-        assert np.allclose(u, u_b)
+        np.testing.assert_allclose(u, u_b, equal_nan=False)
 
 
 def true_2d(g, constit=None):
@@ -919,8 +921,8 @@ class RobinBoundTest:
         )
         u, T = self.solve_mpsa(g, c, robin_weight, bnd, u_bound)
 
-        assert np.allclose(u, u_ex(g.cell_centers).ravel("F"))
-        assert np.allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
+        np.testing.assert_allclose(u, u_ex(g.cell_centers).ravel("F"))
+        np.testing.assert_allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
 
     def test_dir_neu_rob(self):
         g = pp.CartGrid(np.array([2, 3]), physdims=[1, 1])
@@ -960,8 +962,8 @@ class RobinBoundTest:
         )
         u, T = self.solve_mpsa(g, c, robin_weight, bnd, u_bound)
 
-        assert np.allclose(u, u_ex(g.cell_centers).ravel("F"))
-        assert np.allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
+        np.testing.assert_allclose(u, u_ex(g.cell_centers).ravel("F"))
+        np.testing.assert_allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
 
     def test_structured_triang(self):
         nx = 1
@@ -1004,8 +1006,8 @@ class RobinBoundTest:
         )
         u, T = self.solve_mpsa(g, c, robin_weight, bnd, u_bound)
 
-        assert np.allclose(u, u_ex(g.cell_centers).ravel("F"))
-        assert np.allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
+        np.testing.assert_allclose(u, u_ex(g.cell_centers).ravel("F"))
+        np.testing.assert_allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
 
     def test_unstruct_triang(self):
         corners = np.array([[0, 0, 1, 1], [0, 1, 1, 0]])
@@ -1049,8 +1051,8 @@ class RobinBoundTest:
         )
         u, T = self.solve_mpsa(g, c, robin_weight, bnd, u_bound)
 
-        assert np.allclose(u, u_ex(g.cell_centers).ravel("F"))
-        assert np.allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
+        np.testing.assert_allclose(u, u_ex(g.cell_centers).ravel("F"))
+        np.testing.assert_allclose(T, T_ex(np.arange(g.num_faces)).ravel("F"))
 
     def test_unstruct_tetrahedron(self):
         network = pp.create_fracture_network(
@@ -1097,8 +1099,8 @@ class RobinBoundTest:
         )
         u, T = self.solve_mpsa(sd, c, robin_weight, bnd, u_bound)
 
-        assert np.allclose(u, u_ex(sd.cell_centers).ravel("F"))
-        assert np.allclose(T, T_ex(np.arange(sd.num_faces)).ravel("F"))
+        np.testing.assert_allclose(u, u_ex(sd.cell_centers).ravel("F"))
+        np.testing.assert_allclose(T, T_ex(np.arange(sd.num_faces)).ravel("F"))
 
     def solve_mpsa(self, g, c, robin_weight, bnd, u_bound):
         bnd.robin_weight *= robin_weight
@@ -1318,6 +1320,7 @@ class TestMpsaReproduceKnownValues:
             key
         ]["stress"]
 
-        # Compare computed and known values
-        assert np.allclose(u, known_u)
-        assert np.allclose(flux, known_flux)
+        # Compare computed and known values. 
+        # Relative tolerance dictated by precision of known values.
+        np.testing.assert_allclose(u, known_u, rtol=1e-5)
+        np.testing.assert_allclose(flux, known_flux, rtol=1e-5)
