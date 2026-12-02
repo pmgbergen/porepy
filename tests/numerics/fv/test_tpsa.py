@@ -328,12 +328,14 @@ def test_3d_linear_displacement(neu_bcs: bool):
     # solution. For the scheme to be exact, the residual should be zero.
     generalized_flux_ex = face_discretization @ sol_ex + rhs_matrix @ bound_values
     resid_ex = div @ generalized_flux_ex - accum @ sol_ex
-    assert np.allclose(resid_ex, 0)
+    np.testing.assert_allclose(resid_ex, 0, atol=1e-14)
 
     # Also compare the actual computed solutions.
-    assert np.allclose(x[: g.dim * g.num_cells], u_ex)
-    assert np.allclose(x[g.dim * g.num_cells : 2 * g.dim * g.num_cells], r_ex)
-    assert np.allclose(x[2 * g.dim * g.num_cells :], p_ex)
+    np.testing.assert_allclose(x[: g.dim * g.num_cells], u_ex, atol=1e-14)
+    np.testing.assert_allclose(
+        x[g.dim * g.num_cells : 2 * g.dim * g.num_cells], r_ex, atol=1e-14
+    )
+    np.testing.assert_allclose(x[2 * g.dim * g.num_cells :], p_ex, atol=1e-14)
 
 
 #### Below are utility methods for testing
