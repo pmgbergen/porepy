@@ -230,7 +230,7 @@ def test_robin_neumann_dirichlet_consistency(g: pp.Grid):
         face_discretization_high, rhs_matrix_high, div, accum, bc_values
     )
     # The displacement should be close to the Dirichlet value.
-    assert np.allclose(x_rob_high, x_dir, rtol=1e-12)
+    np.testing.assert_allclose(x_rob_high, x_dir, rtol=1e-12)
 
     d[pp.PARAMETERS][KEYWORD]["bc"] = bc_neu
     matrices_neu = deepcopy(_discretize_get_matrices(g, d))
@@ -252,7 +252,7 @@ def test_robin_neumann_dirichlet_consistency(g: pp.Grid):
     x_rob_low = _solve(face_discretization, rhs_matrix, div, accum, bc_values)
 
     # The displacement should be close to the Neumann value.
-    assert np.allclose(x_rob_low, x_neu, rtol=1e-12)
+    np.testing.assert_allclose(x_rob_low, x_neu, rtol=1e-12)
 
 
 @pytest.mark.parametrize("neu_bcs", [False, True])
