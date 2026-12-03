@@ -178,6 +178,8 @@ def partition_mdg(
     strategy: str = "coupling",
     halo: int = 1,
     seed: int = 0,
+    recursive: bool | None = None,
+    ufactor: int | None = None,
 ) -> MdPartition:
     """Partition the md cells of ``mdg`` into ``nparts`` parts with METIS.
 
@@ -248,7 +250,9 @@ def partition_mdg(
             ),
             vweights=vweights.tolist(),
             eweights=contracted.data.astype(int).tolist(),
-            options=pymetis.Options(seed=seed),
+            recursive=recursive,
+            options=pymetis.Options(seed=seed, **({} if ufactor is None
+                                                  else {"ufactor": ufactor})),
         )
         membership = np.asarray(membership)
     owner = membership[super_vertex]
@@ -680,6 +684,10 @@ def main() -> None:
     parser.add_argument("--fractures", choices=["interior", "full"], default="interior")
     parser.add_argument("--strategy", choices=["coupling", "cluster"], default="coupling")
     parser.add_argument("--halo", type=int, default=1, help="cluster strategy only")
+    parser.add_argument("--metis", choices=["recursive", "kway"], default=None,
+                        help="default: pymetis's choice (recursive for <= 8 parts)")
+    parser.add_argument("--ufactor", type=int, default=None,
+                        help="METIS imbalance tolerance in 1/1000")
     args = parser.parse_args()
     extent = (0.0, 1.0) if args.fractures == "full" else (0.2, 0.8)
 
@@ -700,7 +708,11 @@ def main() -> None:
             kind = "intf" if isinstance(g, pp.MortarGrid) else "sd"
             print(f"  {kind} dim={g.dim} cells={g.num_cells}", flush=True)
 
-        part = partition_mdg(mdg, nparts, strategy=args.strategy, halo=args.halo)
+        part = partition_mdg(
+            mdg, nparts, strategy=args.strategy, halo=args.halo,
+            recursive=None if args.metis is None else args.metis == "recursive",
+            ufactor=args.ufactor,
+        )
         print(f"strategy {args.strategy}: {part.super_vertex.max() + 1} super-vertices, "
               f"largest {np.bincount(part.super_vertex).max()} md cells; load per rank "
               f"{np.bincount(part.owner, minlength=nparts).tolist()}", flush=True)
