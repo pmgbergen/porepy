@@ -494,8 +494,15 @@ def check_local_mdg(mdg: pp.MixedDimensionalGrid, payload: dict) -> dict:
                 ref.face_areas * sd.face_areas
             )
             assert np.allclose(np.abs(cos), 1)
+        # Cut faces: faces between an owned cell and a cell owned by another rank, i.e.
+        # md-graph edges cut by the partition. Couplings are never cut (checked below).
+        cf_r = abs(sd.cell_faces).tocsr()
+        start = cf_r.indptr[:-1][np.diff(cf_r.indptr) == 2]
+        c0, c1 = cf_r.indices[start], cf_r.indices[start + 1]
+        n_cut = int(np.sum(owned[c0] != owned[c1]))
         stats["subdomains"].append(
             dict(dim=sd.dim, cells=sd.num_cells, owned=int(owned.sum()),
+                 cut_faces=n_cut,
                  faces=sd.num_faces, partition_faces=int(part.sum()),
                  boundary_cells=mdg.subdomain_to_boundary_grid(sd).num_cells
                  if sd.dim > 0 else 0)
@@ -559,7 +566,9 @@ def plot_data(mdg: pp.MixedDimensionalGrid, rank: int | None) -> dict:
     return data
 
 
-def plot(global_data: dict, local_data: list, nparts: int, fname: str) -> None:
+def plot(
+    global_data: dict, local_data: list, stats: list, nparts: int, fname: str
+) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -600,12 +609,23 @@ def plot(global_data: dict, local_data: list, nparts: int, fname: str) -> None:
         ax.set_yticks([])
         for s in ax.spines.values():
             s.set_visible(False)
+        # Counts over md-graph vertices: cells of all dimensions and mortar cells.
         if rank is None:
-            title = f"Global mdg, {nparts} parts (colour = owner)"
+            n_vert = sum(s["owned"] for st in stats
+                         for s in st["subdomains"] + st["interfaces"])
+            n_cut = sum(s["cut_faces"] for st in stats for s in st["subdomains"]) // 2
+            title = (f"Global mdg, {nparts} parts (colour = owner)\n"
+                     f"graph vertices: {n_vert}\n"
+                     f"cut faces (graph edges between ranks): {n_cut}")
         else:
-            n_own = sum(1 for o in d["poly_owner"] if o == rank)
-            title = (f"Local mdg of rank {rank}: {n_own} owned, "
-                     f"{len(d['poly_owner']) - n_own} ghost 2D cells")
+            st = stats[rank]
+            items = st["subdomains"] + st["interfaces"]
+            n_own = sum(s["owned"] for s in items)
+            n_ghost = sum(s["cells"] - s["owned"] for s in items)
+            n_cut = sum(s["cut_faces"] for s in st["subdomains"])
+            title = (f"Local mdg of rank {rank}\n"
+                     f"owned graph vertices: {n_own}, ghost: {n_ghost}\n"
+                     f"cut faces (to other ranks): {n_cut}")
         ax.set_title(title, loc="left", fontsize=10, color="#191919")
     axes[-1].plot([], [], color="#191919", lw=1.6, ls="--", label="partition face")
     axes[-1].legend(loc="upper center", bbox_to_anchor=(0.5, -0.01), frameon=False,
@@ -682,7 +702,7 @@ def main() -> None:
                       f"(owned {s['owned']:4d})", flush=True)
         tag = f"cluster_halo{args.halo}" if args.strategy == "cluster" else "coupling"
         fname = f"mdg_distribute_{tag}_{args.fractures}_{nparts}.png"
-        plot(global_plot, all_plot, nparts, fname)
+        plot(global_plot, all_plot, all_stats, nparts, fname)
         print(f"all checks passed; saved {fname}", flush=True)
 
 
