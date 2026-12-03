@@ -2,7 +2,12 @@
 
 Run with, e.g.::
 
-    mpirun -n 3 python mdg_distribute.py [cell_size]
+    mpiexec -n 2 python mdg_distribute.py --cell-size 0.1 --fractures full \
+        --strategy cluster
+
+``--strategy coupling`` (default) merges only coupled cells; ``--strategy cluster``
+keeps every connected fracture cluster, with its side cells, on a single rank.
+``--fractures full`` makes the two fractures cross the whole domain.
 
 Algorithm:
 
@@ -12,7 +17,10 @@ Algorithm:
 2. Rank 0 partitions the mdg (:func:`partition_mdg`). The partition is computed on the
    contracted md-graph: every mortar cell, its 2D side cells and its fracture cell (and
    the 0D cell with all its coupled cells) form one super-vertex, so a partition never
-   cuts along/through a fracture, only across it.
+   cuts along/through a fracture, only across it. With strategy ``cluster``, fracture
+   cells connected through fracture faces are merged as well, so each fracture cluster
+   with all its mortar cells and 2D side cells is one super-vertex and lies on a single
+   rank; METIS adds 2D cells around it for balance.
 3. Rank 0 adds a ghost layer for each rank (:func:`local_md_cells`) and slices the
    global mdg into one picklable payload per rank (:func:`slice_mdg`). Payloads contain
    only numpy and scipy arrays, no porepy objects.
@@ -40,14 +48,14 @@ Prototype fields added to each local grid (subdomain and mortar):
   domain boundary, fracture or tip faces.
 
 Ghost layer: one layer of cells sharing a grid node with an owned cell (what MPFA and
-MPSA need), then closed over super-vertices so that every local mortar cell has its
+MPSA need), then closed over coupling groups so that every local mortar cell has its
 side cells and fracture cell locally, and vice versa.
 
 """
 
 from __future__ import annotations
 
-import sys
+import argparse
 import time
 from dataclasses import dataclass
 
@@ -68,11 +76,17 @@ from scipy.sparse.csgraph import connected_components
 # Model
 # ---------------------------------------------------------------------------------------
 class TwoFracGeometry(SquareDomainOrthogonalFractures):
-    """Unit square with two fractures crossing at (0.5, 0.5), tips off the boundary."""
+    """Unit square with two fractures crossing at (0.5, 0.5).
+
+    ``params["fracture_extent"]``: ``(0.2, 0.8)`` (default) keeps the tips off the
+    boundary, ``(0.0, 1.0)`` makes the fractures touch the boundary.
+
+    """
 
     def set_fractures(self) -> None:
+        extent = np.array(self.params.get("fracture_extent", (0.2, 0.8)))
         self._fractures = fracture_sets.orthogonal_fractures_2d(
-            self.domain_size, [np.array([0.2, 0.8]), np.array([0.2, 0.8])]
+            self.domain_size, [extent, extent]
         )
 
     def set_wells(self) -> None:
@@ -97,7 +111,12 @@ class MdPartition:
     owner: np.ndarray
     """Owning rank of each md cell."""
     group: np.ndarray
-    """Super-vertex (contracted md-graph vertex) of each md cell."""
+    """Coupling group of each md cell (cells joined by mortar couplings). Ghost layers
+    are closed over these groups."""
+    super_vertex: np.ndarray
+    """Vertex of the contracted md-graph given to METIS, per md cell. Equal to the
+    coupling groups for strategy ``coupling``; whole fracture clusters for
+    ``cluster``."""
     node_adjacency: sps.csr_matrix
     """md cells sharing a grid node, within one subdomain. Used for the ghost layer."""
 
@@ -154,7 +173,11 @@ def coupling_adjacency(mdg, grids, offsets) -> sps.csr_matrix:
 
 
 def partition_mdg(
-    mdg: pp.MixedDimensionalGrid, nparts: int, seed: int = 0
+    mdg: pp.MixedDimensionalGrid,
+    nparts: int,
+    strategy: str = "coupling",
+    halo: int = 1,
+    seed: int = 0,
 ) -> MdPartition:
     """Partition the md cells of ``mdg`` into ``nparts`` parts with METIS.
 
@@ -163,6 +186,13 @@ def partition_mdg(
     one super-vertex, weighted by its number of md cells. Edge weights count the
     cell-cell face connections between super-vertices. Hence METIS cannot cut
     along/through a fracture; it can only produce imbalance.
+
+    With ``strategy="cluster"``, fracture cells sharing a face (in any subdomain of
+    dimension below the maximum) are merged too, so a connected fracture cluster with
+    all its mortar cells and 2D side cells becomes one super-vertex. Then ``halo``
+    times, the cells sharing a grid node with a cluster are merged into it. With
+    ``halo >= n_layers`` of :func:`local_md_cells`, no other rank needs ghost cells
+    from a cluster's fractures, mortars or side cells.
 
     Raises:
         ValueError: If a part is empty.
@@ -173,13 +203,34 @@ def partition_mdg(
     face_adj = subdomain_adjacency(mdg, grids, offsets, via="faces")
     coupling = coupling_adjacency(mdg, grids, offsets)
 
-    ngroups, group = connected_components(coupling, directed=False)
-    to_group = sps.csr_matrix((np.ones(n), (np.arange(n), group)), shape=(n, ngroups))
+    node_adj = subdomain_adjacency(mdg, grids, offsets, via="nodes")
+    _, group = connected_components(coupling, directed=False)
+    if strategy == "coupling":
+        merge = coupling
+    elif strategy == "cluster":
+        # Add face connections inside fractures and intersections.
+        is_lower = np.zeros(n)
+        for i, g in enumerate(grids):
+            if isinstance(g, pp.Grid) and g.dim < mdg.dim_max():
+                is_lower[offsets[i] : offsets[i + 1]] = 1
+        lower = sps.diags(is_lower)
+        merge = (coupling + lower @ face_adj @ lower).tocsr()
+        # Halo: merge cells sharing a grid node with a cluster, ``halo`` times.
+        for _ in range(halo):
+            _, sv = connected_components(merge, directed=False)
+            in_cluster = np.isin(sv, np.unique(sv[is_lower > 0])).astype(float)
+            merge = (merge + sps.diags(in_cluster) @ node_adj).tocsr()
+    else:
+        raise ValueError(f"Unknown strategy {strategy}")
+    ngroups, super_vertex = connected_components(merge, directed=False)
+    to_group = sps.csr_matrix(
+        (np.ones(n), (np.arange(n), super_vertex)), shape=(n, ngroups)
+    )
     contracted = (to_group.T @ face_adj @ to_group).tocsr()
     contracted.setdiag(0)
     contracted.eliminate_zeros()
     contracted.sort_indices()
-    vweights = np.bincount(group, minlength=ngroups)
+    vweights = np.bincount(super_vertex, minlength=ngroups)
 
     if vweights.max() > n / nparts:
         print(
@@ -200,24 +251,33 @@ def partition_mdg(
             options=pymetis.Options(seed=seed),
         )
         membership = np.asarray(membership)
-    owner = membership[group]
+    owner = membership[super_vertex]
+    # METIS numbers parts arbitrarily. Renumber by decreasing number of
+    # lower-dimensional cells (subdomains and mortars), so fractures go to rank 0.
+    is_fine = np.ones(n, dtype=bool)
+    for i, g in enumerate(grids):
+        if isinstance(g, pp.Grid) and g.dim == mdg.dim_max():
+            is_fine[offsets[i] : offsets[i + 1]] = False
+    n_lower = np.bincount(owner[is_fine], minlength=nparts)
+    order = np.lexsort((np.arange(nparts), -n_lower))  # stable: ties keep METIS order
+    owner = np.argsort(order)[owner]
 
     empty = sorted(set(range(nparts)) - set(owner.tolist()))
     if empty:
         raise ValueError(f"METIS left parts {empty} empty.")
-    # The rule: coupled cells are never on different ranks.
-    c = coupling.tocoo()
+    # The rule: merged cells (coupled cells; clusters) are never on different ranks.
+    c = merge.tocoo()
     assert np.all(owner[c.row] == owner[c.col])
 
-    node_adj = subdomain_adjacency(mdg, grids, offsets, via="nodes")
-    return MdPartition(grids, offsets, owner, group, node_adj)
+    return MdPartition(grids, offsets, owner, group, super_vertex, node_adj)
 
 
 def local_md_cells(part: MdPartition, rank: int, n_layers: int = 1) -> np.ndarray:
     """Mask of md cells present on ``rank``: owned cells plus ``n_layers`` ghost layers.
 
-    One layer = cells sharing a grid node with a present cell, closed over
-    super-vertices.
+    One layer = cells sharing a grid node with a present cell, closed over coupling
+    groups. Not over the partition's super-vertices: with strategy ``cluster`` that
+    would pull a whole fracture cluster in as ghosts.
 
     """
     local = part.owner == rank
@@ -560,15 +620,22 @@ def plot(global_data: dict, local_data: list, nparts: int, fname: str) -> None:
 def main() -> None:
     comm = MPI.COMM_WORLD
     rank, nparts = comm.Get_rank(), comm.Get_size()
-    cell_size = float(sys.argv[1]) if len(sys.argv) > 1 else 0.1
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cell-size", type=float, default=0.1)
+    parser.add_argument("--fractures", choices=["interior", "full"], default="interior")
+    parser.add_argument("--strategy", choices=["coupling", "cluster"], default="coupling")
+    parser.add_argument("--halo", type=int, default=1, help="cluster strategy only")
+    args = parser.parse_args()
+    extent = (0.0, 1.0) if args.fractures == "full" else (0.2, 0.8)
 
     payloads = global_plot = None
     if rank == 0:
         t0 = time.time()
         model = MyModel(params={
             "grid_type": "simplex",
-            "meshing_arguments": {"cell_size": cell_size},
-            "gmsh_file_name": "gmsh_mdg_distribute",
+            "meshing_arguments": {"cell_size": args.cell_size},
+            "gmsh_file_name": f"gmsh_mdg_distribute_{args.fractures}",
+            "fracture_extent": extent,
         })
         model.set_materials()
         model.set_geometry()
@@ -578,9 +645,9 @@ def main() -> None:
             kind = "intf" if isinstance(g, pp.MortarGrid) else "sd"
             print(f"  {kind} dim={g.dim} cells={g.num_cells}", flush=True)
 
-        part = partition_mdg(mdg, nparts)
-        print(f"super-vertices: {part.group.max() + 1}, largest "
-              f"{np.bincount(part.group).max()} md cells; load per rank "
+        part = partition_mdg(mdg, nparts, strategy=args.strategy, halo=args.halo)
+        print(f"strategy {args.strategy}: {part.super_vertex.max() + 1} super-vertices, "
+              f"largest {np.bincount(part.super_vertex).max()} md cells; load per rank "
               f"{np.bincount(part.owner, minlength=nparts).tolist()}", flush=True)
         payloads = [slice_mdg(mdg, part, r) for r in range(nparts)]
         for sd in mdg.subdomains():  # global owner per cell, for the plot only
@@ -613,7 +680,8 @@ def main() -> None:
             for s in st["interfaces"]:
                 print(f"  intf dim={s['dim']} cells={s['cells']:4d} "
                       f"(owned {s['owned']:4d})", flush=True)
-        fname = f"mdg_distribute_{nparts}.png"
+        tag = f"cluster_halo{args.halo}" if args.strategy == "cluster" else "coupling"
+        fname = f"mdg_distribute_{tag}_{args.fractures}_{nparts}.png"
         plot(global_plot, all_plot, nparts, fname)
         print(f"all checks passed; saved {fname}", flush=True)
 
