@@ -535,10 +535,35 @@ def check_local_mdg(mdg: pp.MixedDimensionalGrid, payload: dict) -> dict:
 # ---------------------------------------------------------------------------------------
 # Plot data (only arrays, gathered on rank 0)
 # ---------------------------------------------------------------------------------------
+def _chains(edges: list[tuple[int, int]]) -> list[list[int]]:
+    """Join node-pair edges into node chains (open or closed polylines)."""
+    nbrs: dict[int, list[int]] = {}
+    for a, b in edges:
+        nbrs.setdefault(a, []).append(b)
+        nbrs.setdefault(b, []).append(a)
+    unused = {frozenset(e) for e in edges}
+    chains = []
+    # Start at chain ends (degree != 2) first, then at any node of closed loops.
+    starts = [v for v in nbrs if len(nbrs[v]) != 2] + list(nbrs)
+    for s in starts:
+        while any(frozenset((s, t)) in unused for t in nbrs[s]):
+            chain, v = [s], s
+            while True:
+                nxt = [t for t in nbrs[v] if frozenset((v, t)) in unused]
+                if not nxt:
+                    break
+                unused.discard(frozenset((v, nxt[0])))
+                v = nxt[0]
+                chain.append(v)
+            chains.append(chain)
+    return chains
+
+
 def plot_data(mdg: pp.MixedDimensionalGrid, rank: int | None) -> dict:
     """Cell polygons of the 2D grid, 1D segments, 0D points, with owner ranks."""
     data: dict = {"polys": [], "poly_owner": [], "segs": [], "seg_owner": [],
-                  "points": [], "point_owner": [], "partition_segs": []}
+                  "points": [], "point_owner": [], "partition_segs": [],
+                  "boundary_segs": []}
     for sd in mdg.subdomains():
         own = getattr(sd, "cell_owner", None)
         if sd.dim == 2:
@@ -550,6 +575,11 @@ def plot_data(mdg: pp.MixedDimensionalGrid, rank: int | None) -> dict:
                 ang = np.arctan2(*(xy - xy.mean(axis=1, keepdims=True))[::-1])
                 data["polys"].append(xy[:, np.argsort(ang)].T)
             data["poly_owner"] += list(own)
+            bf = np.flatnonzero(sd.tags["domain_boundary_faces"])
+            edges = [tuple(fn[:, f].indices) for f in bf]
+            data["boundary_segs"] += [
+                sd.nodes[:2, chain].T for chain in _chains(edges)
+            ]
             if "partition_faces" in sd.tags:
                 for f in np.flatnonzero(sd.tags["partition_faces"]):
                     data["partition_segs"].append(sd.nodes[:2, fn[:, f].indices].T)
@@ -599,6 +629,10 @@ def plot(
             pts = np.array(d["points"])
             ax.scatter(pts[:, 0], pts[:, 1], s=60, marker="D", zorder=5,
                        c=[face(o) for o in d["point_owner"]], edgecolors="#191919")
+        if d["boundary_segs"]:
+            ax.add_collection(LineCollection(d["boundary_segs"], colors="#191919",
+                                             lw=2.2, capstyle="butt",
+                                             joinstyle="miter"))
         if d["partition_segs"]:
             ax.add_collection(LineCollection(d["partition_segs"], colors="#191919",
                                              lw=1.6, linestyles="--"))
@@ -627,8 +661,9 @@ def plot(
                      f"owned graph vertices: {n_own}, ghost: {n_ghost}\n"
                      f"cut faces (to other ranks): {n_cut}")
         ax.set_title(title, loc="left", fontsize=10, color="#191919")
+    axes[-1].plot([], [], color="#191919", lw=2.2, label="domain boundary face")
     axes[-1].plot([], [], color="#191919", lw=1.6, ls="--", label="partition face")
-    axes[-1].legend(loc="upper center", bbox_to_anchor=(0.5, -0.01), frameon=False,
+    axes[-1].legend(ncol=2,loc="upper center", bbox_to_anchor=(0.5, -0.01), frameon=False,
                     fontsize=9)
     fig.tight_layout()
     fig.savefig(fname, dpi=150, bbox_inches="tight")
