@@ -1149,7 +1149,7 @@ def _cell_projections(
             (np.ones(cell_sz), (cell_ind, np.arange(cell_sz))),
             shape=(tot_num_cells, cell_sz),
         ).tocsc()
-        cell_offset = cell_ind[-1] + 1
+        cell_offset += cell_sz
 
     return cell_projection
 
@@ -1191,6 +1191,6 @@ def _face_projections(
         ).tocsc()
 
         if sd.dim > 0:
-            face_offset = face_ind[-1] + 1
+            face_offset += face_sz
 
     return face_projection
