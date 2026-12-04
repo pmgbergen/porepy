@@ -3681,6 +3681,131 @@ class ReactionRatesKineticFromExperimentLimitedInventoryWithDissolutionModel(Rea
 
 
 
+
+class ReactionRatesKineticFromExperimentBookkeeping(ReactionRatesKineticFromExperimentLimitedInventory):
+    def set_kinetic_reaction_rates(
+        self, reactions: Sequence[pp.Reaction]
+    ) -> Sequence[pp.Reaction]:
+        """Sets the reaction rates for kinetic reactions.
+
+        Parameters:
+            reactions: A list of Reaction objects defining the chemical reactions.
+        This needs to be overridden to provide actual reaction rates.
+        """
+        S = self.fluid.stoichiometric_matrix
+        reaction_formulas = self.reaction_formulas
+        for reaction in reactions:
+            if reaction.is_kinetic:
+                k_0 = self.rate_constant(reaction)  # unit: 1/s
+                Abar = 6.0  # unit: m2/m3
+                rxn_index = reaction_formulas.index(reaction.formula)
+
+                nu = S[rxn_index, :]
+                reactive_species = []
+                reactive_coeffs = []
+                for comp in self.fluid.components:
+                    if comp.name in self.species_names:
+                        sp_index = self.species_names.index(comp.name)
+                        if nu[sp_index] != 0:
+                            # Build subarrays for reactive species and their coefficients in this reaction
+                            reactive_species.append(comp)
+                            reactive_coeffs.append(nu[sp_index])
+                reactive_activities = {}
+                # finding the activities of the reactive species
+                for phase in self.fluid.phases:
+                    if phase.state == PhysicalState.solid:
+                        mineral_count = 0
+                    for comp in reactive_species:
+                        if comp in phase.components:
+                            if phase.state == PhysicalState.solid:
+                                mineral_count += 1
+                            reactive_activities[comp.name] = phase.activity_of[comp]
+                if mineral_count > 1:
+                    raise NotImplementedError(
+                        "Multiple minerals in one reaction not implemented yet."
+                    )
+
+                def rr(
+                    domains: pp.SubdomainsOrBoundaries,
+                    k_0=k_0,
+                    reactive_species=tuple(reactive_species),
+                    reactive_coeffs=tuple(reactive_coeffs),
+                    reactive_activities=reactive_activities.copy(),
+                ) -> pp.ad.Operator:
+                    """
+                    Compute the apparent kinetic Li release rate from a reactive solid inventory.
+
+                    First-order, solubility-limited release in bulk-volume concentrations:
+
+                        r_Li = k_rel * s_Li_bulk * max(0, 1 - omega/omega0)
+
+                    s_Li_bulk : remaining releasable Li (LiX) [mol/m3 bulk]
+                    omega     : ion product, chi_Li+ * chi_X- (mole fractions; activity
+                                coefficients assumed constant)
+                    omega0    : ion product of the initial state (equilibrium with LiX)
+                    Returns r_Li [mol/m3 bulk/s]
+                    """
+
+
+
+                    for i, comp in enumerate(reactive_species):
+                        if i == 0:
+                            Q = pp.ad.Scalar(1.0)
+                        Q = Q * reactive_activities[comp.name](domains) ** pp.ad.Scalar(
+                            reactive_coeffs[i]
+                        )
+                    for comp in reactive_species:
+                        if comp in self.fluid.solid_components:
+                            s_Li0_bulk=self.ic_minerals_bulk_concentration_wrap(comp, domains)
+                            s_Li_bulk=comp.mineral_saturation(domains)* self.total_porosity(domains)/pp.ad.Scalar(comp.molar_volume)
+                        elif comp.name=="Li+":
+                            for phase in self.fluid.phases:
+                                if phase.state == PhysicalState.liquid:
+                                    xi_Lif=phase.partial_fraction_of[comp](domains)
+                                    xi0_Lif=self.ic_values_partial_fraction_wrap(comp, phase, domains)
+                        elif comp.name=="X-":
+                            for phase in self.fluid.phases:
+                                if phase.state == PhysicalState.liquid:
+                                    xi_Xf=phase.partial_fraction_of[comp](domains)
+                                    xi0_Xf=self.ic_values_partial_fraction_wrap(comp, phase, domains)
+                    f_max = pp.ad.Function(pp.ad.maximum, "maximum_function")
+
+                    # xi_Li = c_Li / c_ref = 27 / 54775 ≈ 4.93e-4, where c_ref is the reference molar density at 1035 kg/m^3
+                    # xi_X = c_X / c_ref = 27 / 54775 ≈ 4.93e-4, where c_ref is the reference molar density at 1035 kg/m^3
+
+                    xi0_Lif_safe = np.where(xi0_Lif > 0.0, xi0_Lif, 4.93e-4)
+                    xi0_Xf_safe = np.where(xi0_Xf > 0.0, xi0_Xf, 4.93e-4)
+                    # Wrap numpy arrays as AD operators; otherwise ndarray * Operator
+                    # is evaluated elementwise by numpy and yields an object array.
+                    xi0_Lif_safe_ad = pp.ad.DenseArray(xi0_Lif_safe)
+                    xi0_Xf_safe_ad = pp.ad.DenseArray(xi0_Xf_safe)
+                    omega0=xi0_Lif_safe_ad * xi0_Xf_safe_ad
+                    driving_force = f_max(
+                        pp.ad.Scalar(0.0),
+                        1.0 -  xi_Lif*xi_Xf / omega0,
+                    )
+                    mineral_mask = (s_Li0_bulk > 0.0).astype(float)
+                    r = pp.ad.Scalar(k_0) * s_Li_bulk*driving_force * mineral_mask
+                    return r
+
+                reaction.reaction_rate = rr
+            else:
+
+                def rr_eq(domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
+                    return pp.ad.Scalar(0.0, "equilibrium_reaction_rate")
+
+                reaction.reaction_rate = rr_eq
+
+        return reactions
+
+
+
+
+
+
+
+
+
 class ModifiedSourceAsWells:
 
     ic_values_species_concentration: Callable[[pp.Component, pp.Grid], np.ndarray]
