@@ -149,8 +149,11 @@ class TriangleGrid(Grid):
             An array with ``shape=(num_cells, 3)``, representing the cell-to-node map.
 
         """
-        msg = "This functionality is deprecated and will be removed in a future version"
-        warn(msg, DeprecationWarning)
+        msg = (
+            "TriangleGrid.cell_node_matrix is deprecated and will be removed in a "
+            "future version."
+        )
+        warn(msg, FutureWarning, stacklevel=2)
 
         # Absolute value needed since cellFaces can be negative
         cn = self.face_nodes * np.abs(self.cell_faces) * sps.eye(self.num_cells)
@@ -164,8 +167,7 @@ class TriangleGrid(Grid):
 
 
 class StructuredTriangleGrid(TriangleGrid):
-    """Class for a structured triangular grids, composed of squares divided
-    into two.
+    """Structured triangular grids: Grid composed of squares divided into two or four.
 
     Example:
         Grid on the unit cube.
@@ -184,6 +186,13 @@ class StructuredTriangleGrid(TriangleGrid):
         name: ``default=None``
 
             Name of the grid. If None, ``'StructuredTriangleGrid'`` will be assigned.
+        split_type: ``default='two'``
+
+            Triangle split per Cartesian cell. Options are:
+
+            - ``'two'``: split each square into two triangles.
+            - ``'four'``: split each square into four triangles by adding one center
+              node per square.
 
     """
 
@@ -192,6 +201,7 @@ class StructuredTriangleGrid(TriangleGrid):
         nx: np.ndarray,
         physdims: Optional[np.ndarray] = None,
         name: Optional[str] = None,
+        split_type: str = "two",
     ) -> None:
         nx = np.asarray(nx)
         assert nx.size == 2
@@ -199,11 +209,16 @@ class StructuredTriangleGrid(TriangleGrid):
         if name is None:
             name = "StructuredTriangleGrid"
 
+        if split_type not in ("two", "four"):
+            raise ValueError("split_type must be 'two' or 'four'.")
+
         if physdims is None:
             physdims = nx
         else:
             physdims = np.asarray(physdims)
             assert physdims.size == 2
+
+        nx = nx.astype(int)
 
         x = np.linspace(0, physdims[0], nx[0] + 1)
         y = np.linspace(0, physdims[1], nx[1] + 1)
@@ -219,21 +234,95 @@ class StructuredTriangleGrid(TriangleGrid):
         ind_3 = nx[0] + 2 + tmp_ind  # Upper right node
         ind_4 = nx[0] + 1 + tmp_ind  # Upper left node
 
-        # The first triangle is defined by (i1, i2, i3), the next by (i1, i3, i4). Stack
-        # these vertically, and reshape so that the first quad is split into cells 0 and
-        # 1 and so on
-        tri_base = np.vstack((ind_1, ind_2, ind_3, ind_1, ind_3, ind_4)).reshape(
-            (3, -1), order="F"
-        )
-        # Initialize array of triangles. For the moment, we will append the cells here,
-        # but we do know how many cells there are in advance, so pre-allocation is
-        # possible if this turns out to be a bottleneck
-        tri = tri_base
+        if split_type == "two":
+            # The first triangle is defined by (i1, i2, i3), the next by (i1, i3, i4).
+            # Stack these vertically, and reshape so that the first quad is split into
+            # cells 0 and 1 and so on.
+            tri_base = np.vstack((ind_1, ind_2, ind_3, ind_1, ind_3, ind_4)).reshape(
+                (3, -1), order="F"
+            )
 
-        # Loop over all remaining rows in the y-direction.
-        for iter1 in range(nx[1].astype(int) - 1):
-            # The node numbers are increased by nx[0] + 1 for each row
-            tri = np.hstack((tri, tri_base + (iter1 + 1) * (nx[0] + 1)))
+            # Initialize array of triangles and append rows in y-direction.
+            tri = tri_base
+            for iter1 in range(nx[1] - 1):
+                # Corner-node numbers are increased by nx[0] + 1 for each row.
+                tri = np.hstack((tri, tri_base + (iter1 + 1) * (nx[0] + 1)))
+        else:
+            # Add one center node per Cartesian cell.
+            center_start = p.shape[1]
+            center_ind_base = center_start + tmp_ind
+
+            # Centers for first row of Cartesian cells. Center coordinates are the
+            # average of the four corner nodes (therefore 0.25).
+            center_base = 0.25 * (p[:, ind_1] + p[:, ind_2] + p[:, ind_3] + p[:, ind_4])
+            center = center_base
+
+            # Build connectivity for first row (Lower/Upper Left/Right, Center):
+            # (LL, LR, C), (LR, UR, C), (UR, UL, C), (UL, LL, C). This will give an
+            # array with 3 rows and 4 x nx[0] columns. The first four columns will
+            # represent the indices of the nodes that stem from the first Cartesian
+            # cell. The next four columns will represent the second Cartesian cell, and
+            # so on.
+            tri_base = np.vstack(
+                (
+                    ind_1,
+                    ind_2,
+                    center_ind_base,
+                    ind_2,
+                    ind_3,
+                    center_ind_base,
+                    ind_3,
+                    ind_4,
+                    center_ind_base,
+                    ind_4,
+                    ind_1,
+                    center_ind_base,
+                )
+            ).reshape((3, -1), order="F")
+
+            tri = tri_base
+
+            # Append centers and connectivity for all remaining rows in y-direction.
+            for iter1 in range(nx[1] - 1):
+                node_shift = (iter1 + 1) * (nx[0] + 1)
+                center_shift = (iter1 + 1) * nx[0]
+
+                row_ind_1 = ind_1 + node_shift
+                row_ind_2 = ind_2 + node_shift
+                row_ind_3 = ind_3 + node_shift
+                row_ind_4 = ind_4 + node_shift
+                row_center_ind = center_ind_base + center_shift
+
+                # Center coordinates are the average of the four corner nodes (therefore
+                # 0.25).
+                row_center = 0.25 * (
+                    p[:, row_ind_1]
+                    + p[:, row_ind_2]
+                    + p[:, row_ind_3]
+                    + p[:, row_ind_4]
+                )
+                center = np.hstack((center, row_center))
+
+                row_tri = np.vstack(
+                    (
+                        row_ind_1,
+                        row_ind_2,
+                        row_center_ind,
+                        row_ind_2,
+                        row_ind_3,
+                        row_center_ind,
+                        row_ind_3,
+                        row_ind_4,
+                        row_center_ind,
+                        row_ind_4,
+                        row_ind_1,
+                        row_center_ind,
+                    )
+                ).reshape((3, -1), order="F")
+                tri = np.hstack((tri, row_tri))
+
+            # Append all generated center nodes once.
+            p = np.hstack((p, center))
 
         super().__init__(p, tri, name=name)
 
@@ -313,14 +402,30 @@ class TetrahedralGrid(Grid):
         sort_ind = np.squeeze(np.argsort(face_nodes, axis=0))
 
         # Now find the unique face-nodes, by comparing columns in the sorted array.
-        # Internal faces will be found twice, once  for ecah cell, while external faces
-        # only occur once. The second returned value gives the index of the cells which
-        # the face belongs to. Do unique on an array with sorted columns, so that faces
-        # with the same nodes but with different ordering are recognized as the same
-        # face.
-        face_nodes, cell_faces = np.unique(
-            np.sort(face_nodes, axis=0), axis=1, return_inverse=True
-        )
+        # Internal faces will be found twice, once for each cell, while external faces
+        # only occur once. Do unique on an array with sorted columns, so that faces with
+        # the same nodes but with different ordering are recognized as the same face.
+        # Since each node triplet consists of integers within a known range, we can
+        # encode them using the multi-index functionality of numpy and apply np.unique
+        # on the 1D array, which is much faster. The second returned value gives the
+        # index of the cells which the face belongs to.
+        #
+        # The encoding relies on num_nodes**3 being representable as a numpy int, which
+        # fails for large grids (roughly num_nodes above 2 million on a 64-bit system).
+        # Fall back to the direct, slower comparison of sorted columns in that
+        # case.
+        max_encodable_num_nodes = 2_000_000
+        if num_nodes < max_encodable_num_nodes:
+            fn_encoded = np.ravel_multi_index(
+                np.sort(face_nodes, axis=0), [num_nodes] * 3
+            )
+            unique_encoded, cell_faces = np.unique(fn_encoded, return_inverse=True)
+            face_nodes = np.vstack(np.unravel_index(unique_encoded, [num_nodes] * 3))
+        else:
+            face_nodes, cell_faces = np.unique(
+                np.sort(face_nodes, axis=0), axis=1, return_inverse=True
+            )
+
         # Numpy may return cell-faces as a 2d array, so we need to ravel it.
         cell_faces = cell_faces.ravel(order="F")
 

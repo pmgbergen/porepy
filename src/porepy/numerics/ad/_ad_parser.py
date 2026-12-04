@@ -7,6 +7,8 @@ the functionality is thoroughly tested through the test suit for the models.
 
 from __future__ import annotations
 
+import operator as _operator
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal, overload
 
 import numpy as np
@@ -14,7 +16,25 @@ import scipy.sparse as sps
 
 import porepy as pp
 
+from .operator_space import DomainType
 from .operators import Operations
+
+# Maps each binary Operations member to the callable that implements it, so
+# _evaluate_single can dispatch directly instead of building and eval()-ing a source
+# string per node (the latter is costly when repeated many times in a large operator
+# tree).
+_BINARY_OP = {
+    Operations.add: _operator.add,
+    Operations.sub: _operator.sub,
+    Operations.mul: _operator.mul,
+    Operations.rmul: _operator.mul,
+    Operations.div: _operator.truediv,
+    Operations.rdiv: _operator.truediv,
+    Operations.pow: _operator.pow,
+    Operations.rpow: _operator.pow,
+    Operations.matmul: _operator.matmul,
+    Operations.rmatmul: _operator.matmul,
+}
 
 
 class AdParser:
@@ -37,6 +57,11 @@ class AdParser:
         Efficient use of caching has turned out to be difficult to achieve, and the
         cache is at the moment used sparingly. This will be revisited in the future.
         """
+        self._num_subdomains = len(mdg.subdomains())
+        """Number of subdomains in the mixed-dimensional grid."""
+
+        self._num_subdomain_cells = mdg.num_subdomain_cells()
+        """Total number of cells in all subdomains of the mixed-dimensional grid."""
 
     def clear_cache(self) -> None:
         """Clear the cache of parsed operators."""
@@ -49,6 +74,7 @@ class AdParser:
         equation_system: pp.ad.EquationSystem,
         derivative: Literal[False],
         state: np.ndarray | None,
+        variable_indexer: pp.ad.VariableIndexer,
     ) -> float | np.ndarray | sps.spmatrix: ...
 
     @overload
@@ -58,7 +84,8 @@ class AdParser:
         equation_system: pp.ad.EquationSystem,
         derivative: Literal[True],
         state: np.ndarray | None,
-    ) -> pp.ad.AdArray: ...
+        variable_indexer: pp.ad.VariableIndexer,
+    ) -> pp.ad.AdArrayBase: ...
 
     @overload
     def evaluate(
@@ -67,7 +94,8 @@ class AdParser:
         equation_system: pp.ad.EquationSystem,
         derivative: Literal[True],
         state: np.ndarray | None,
-    ) -> list[pp.ad.AdArray]: ...
+        variable_indexer: pp.ad.VariableIndexer,
+    ) -> list[pp.ad.AdArrayBase]: ...
 
     @overload
     def evaluate(
@@ -76,6 +104,7 @@ class AdParser:
         equation_system: pp.ad.EquationSystem,
         derivative: Literal[False],
         state: np.ndarray | None,
+        variable_indexer: pp.ad.VariableIndexer,
     ) -> list[float | np.ndarray | sps.spmatrix]: ...
 
     def evaluate(
@@ -84,13 +113,14 @@ class AdParser:
         equation_system: pp.ad.EquationSystem,
         derivative: bool,
         state: np.ndarray | None,
+        variable_indexer: pp.ad.VariableIndexer,
     ) -> (
         float
         | np.ndarray
         | sps.spmatrix
-        | pp.ad.AdArray
+        | pp.ad.AdArrayBase
         | list[float | np.ndarray | sps.spmatrix]
-        | list[pp.ad.AdArray]
+        | list[pp.ad.AdArrayBase]
     ):
         """Evaluate the operator x and its derivative if requested.
 
@@ -103,31 +133,53 @@ class AdParser:
             equation_system: The EquationSystem wherein the system state is defined.
             state: The state of the system. If not provided, the state is taken from the
                 variable values provided by equation_system.
+            variable_indexer: The indexer that defines the arrangement in a vector of
+                active variables. If both variable_indexer and state are provided, the
+                state must conform to the variable indexer. I.e., if we want to evaluate
+                the operator only with respect to the pressure variable and provide
+                custom state, we need to pass the restricted variable_indexer (with only
+                pressure) and the restricted state array (with only pressure values).
 
         Returns:
-            The value, or value and Jacobian combined in an AdArray, of the operator op,
-                or a list of values, or AdArrays if op is a list.
+            The value, or value and Jacobian combined in an Ad array, of the operator
+            op, or a list of values, or Ad arrays if op is a list. The Ad arrays can be
+            in either representation, SparseJacAdArray or DiagonalJacAdArray.
 
         """
-
         # Get the state of the system, if not provided.
         if state is None:
-            state = equation_system.get_variable_values(iterate_index=0)
+            state = equation_system.get_variable_values(
+                iterate_index=0, variables=list(variable_indexer.indices)
+            )
+        elif state.size != variable_indexer.size:
+            raise ValueError(
+                f"Passed state shape ({state.size}) does not conform to the variable "
+                f"indexer size ({variable_indexer.size})."
+            )
 
-        # Create an AdArray representation of the state, if the derivative is requested.
-        # If not, the state is used as is (as a numpy array).
-        ad_base = pp.ad.initAdArrays([state])[0] if derivative else state
-
+        # Map each variable in the operator tree to its representation: an Ad array
+        # (SparseJacAdArray or DiagonalJacAdArray) if the derivative is requested, or a
+        # numpy array if not.
+        ad_base = self._initialize_variables(
+            op if isinstance(op, list) else [op],
+            state,
+            variable_indexer,
+            derivative,
+        )
         # Evaluate the operators. A single operator is treated as a list to simplify the
         # post-processing below.
         if isinstance(op, list):
             result_list = [
-                self._evaluate_single(o, ad_base, equation_system) for o in op
+                self._evaluate_single(o, ad_base, equation_system, variable_indexer)
+                for o in op
             ]
         else:
-            result_list = [self._evaluate_single(op, ad_base, equation_system)]
+            result_list = [
+                self._evaluate_single(op, ad_base, equation_system, variable_indexer)
+            ]
 
-        # If the derivative is requested, the results should be AdArrays. Enforce this.
+        # If the derivative is requested, the results should be Ad arrays. Enforce this
+        # by converting scalars and numpy arrays to SparseJacAdArrays.
         if derivative:
             for index, res in enumerate(result_list):
                 if isinstance(res, (int, float)):
@@ -135,9 +187,9 @@ class AdParser:
                     # result_list, since res will also be operated on by the next if.
                     res = np.array([res])
                 if isinstance(res, np.ndarray) and len(res.shape) == 1:
-                    # Convert numpy arrays to AdArrays and update result_list.
-                    result_list[index] = pp.ad.AdArray(
-                        res, sps.csr_matrix((res.shape[0], equation_system.num_dofs()))
+                    # Convert numpy arrays to SparseJacAdArrays and update result_list.
+                    result_list[index] = pp.ad.SparseJacAdArray(
+                        res, sps.csr_matrix((res.shape[0], variable_indexer.size))
                     )
                 elif isinstance(res, (sps.spmatrix, sps.sparray, np.ndarray)):
                     # This will cover numpy arrays of higher dimensions (> 1) and sparse
@@ -167,23 +219,317 @@ class AdParser:
         else:
             return result_list[0]
 
+    def _initialize_variables(
+        self,
+        op_list: list[pp.ad.Operator],
+        state: np.ndarray,
+        variable_indexer: pp.ad.VariableIndexer,
+        derivative: bool = True,
+    ) -> Mapping[pp.ad.Variable, np.ndarray | pp.ad.AdArrayBase]:
+        """Create a mapping from  variables in op_list to a representation which is
+        suitable for evaluation.
+
+        If derivative is False, the variables are mapped to their values in state, as
+        numpy arrays. If derivative is True, the variables are mapped to AdArrays:
+        Variables that are suited for a diagonal representation (see
+        :func:`pp.ad.initialize_diagonal_ad_arrays`) receive this more efficient
+        representation. The remaining variables share a single SparseJacAdArray,
+        covering the variables described by variable_indexer.
+
+        Parameters:
+            op_list: List of operators whose variables should be represented.
+            state: State vector, ordered according to variable_indexer, used to look up
+                variable values.
+            variable_indexer: The indexer that defines the arrangement in state, and
+                thereby also the columns of the Jacobians of the returned Ad arrays.
+            derivative: If True, variables are represented as SparseJacAdArrays or
+                DiagonalJacAdArrays, so that derivatives can be tracked. If False, only
+                the values of the variables are returned, as numpy arrays.
+
+        Returns:
+            A mapping from each variable found in op_list (and its sub-tree) that is
+            covered by variable_indexer to its representation: A numpy array if
+            derivative is False, or a SparseJacAdArray or DiagonalJacAdArray if
+            derivative is True.
+
+        """
+        if not derivative:
+            # We don't need Ad arrays at all here, and thereby not the distinction
+            # between the diagonal and sparse representation either.
+            return self._values_without_derivatives(
+                self._indexed_variables_in_operator_tree(op_list, variable_indexer),
+                state,
+            )
+
+        diagonal_variables, sparse_variables = self._classify_variables(
+            op_list, variable_indexer
+        )
+        array_map: dict[pp.ad.Variable, pp.ad.AdArrayBase] = {}
+        array_map.update(
+            self._diagonal_representation_map(
+                diagonal_variables, state, variable_indexer.size
+            )
+        )
+        array_map.update(self._sparse_representation_map(sparse_variables, state))
+        return array_map
+
+    def _classify_variables(
+        self,
+        op_list: list[pp.ad.Operator],
+        variable_indexer: pp.ad.VariableIndexer,
+    ) -> tuple[dict[pp.ad.Variable, np.ndarray], dict[pp.ad.Variable, np.ndarray]]:
+        """Find the active variables in op_list, and split them into those suited for a
+        diagonal representation and the rest.
+
+        Parameters:
+            op_list: List of operators whose variables should be classified.
+            variable_indexer: The indexer that defines which variables are active, and
+                their arrangement in vectors of active variables.
+
+        Returns:
+            Two dictionaries, for the variables suited for the diagonal and the sparse
+            representation, respectively. Each dictionary maps the variables in its
+            group to their respective indices in vectors ordered by variable_indexer.
+
+        """
+        diagonal_variables = {}
+        sparse_variables = {}
+        indexed_variables = self._indexed_variables_in_operator_tree(
+            op_list, variable_indexer
+        )
+        for variable, indices in indexed_variables.items():
+            if self._is_diagonal_representable(variable):
+                diagonal_variables[variable] = indices
+            else:
+                sparse_variables[variable] = indices
+        return diagonal_variables, sparse_variables
+
+    def _indexed_variables_in_operator_tree(
+        self,
+        op_list: list[pp.ad.Operator],
+        variable_indexer: pp.ad.VariableIndexer,
+    ) -> dict[pp.ad.Variable, np.ndarray]:
+        """Map the variables appearing anywhere in op_list to their indices in vectors
+        ordered by variable_indexer.
+
+        Only variables at the current time and iterate are included. Variables at a
+        previous iterate or time step, or at the reference state, have no derivatives
+        and are evaluated by their stored values when the operator tree is traversed.
+        The same holds for variables outside variable_indexer.
+
+        Parameters:
+            op_list: List of operators whose variables should be found.
+            variable_indexer: The indexer that defines the arrangement in a vector of
+                active variables.
+
+        Returns:
+            A mapping from each active variable at the current time and iterate to its
+            indices in vectors ordered by variable_indexer.
+
+        """
+        indexed_variables: dict[pp.ad.Variable, np.ndarray] = {}
+        for op in self._flatten_operator_tree(op_list):
+            if not isinstance(op, pp.ad.Variable) or op in indexed_variables:
+                continue
+            # Variables compare equal regardless of their time step, iterate and
+            # reference status. Since only variables at the current time and iterate are
+            # added, the above shortcut cannot hide such a variable behind its
+            # counterpart at, e.g., the previous time step.
+            if op.is_previous_iterate or op.is_previous_time or op.is_reference:
+                continue
+            indices = self._indices_of(op, variable_indexer)
+            if indices is not None:
+                indexed_variables[op] = indices
+        return indexed_variables
+
+    @staticmethod
+    def _indices_of(
+        variable: pp.ad.Variable, variable_indexer: pp.ad.VariableIndexer
+    ) -> np.ndarray | None:
+        """Find the indices of a variable in vectors ordered by variable_indexer.
+
+        Parameters:
+            variable: The variable, atomic or mixed-dimensional.
+            variable_indexer: The indexer that defines the arrangement in a vector of
+                active variables.
+
+        Returns:
+            The indices of the variable, or None if the variable is not covered by the
+            indexer. A mixed-dimensional variable is only considered covered if all its
+            sub-variables are covered.
+
+        """
+        if isinstance(variable, pp.ad.MixedDimensionalVariable):
+            # Look up each sub-variable once; None signifies that it is not covered.
+            sub_indices: list[np.ndarray] = []
+            for sub_var in variable.sub_vars:
+                ind = variable_indexer.indices.get(sub_var)
+                if ind is None:
+                    return None
+                sub_indices.append(ind)
+            if len(sub_indices) == 0:
+                return np.zeros(0, dtype=int)
+            return np.concatenate(sub_indices)
+        return variable_indexer.indices.get(variable)
+
+    def _is_diagonal_representable(self, variable: pp.ad.Variable) -> bool:
+        """Check whether a variable at the current time and iterate is suited for a
+        diagonal representation.
+
+        By assumption of this implementation, this requires the variable to 1) be
+        defined on subdomains (not on interfaces or boundary grids), 2) be defined on
+        all subdomains, and 3) have a single degree of freedom per cell.
+
+        Parameters:
+            variable: The variable to check.
+
+        Returns:
+            True if the variable is suited for a diagonal representation.
+
+        """
+        source = variable.source
+        if source.domain_type in [
+            DomainType.interfaces,
+            DomainType.boundary_grids,
+        ]:
+            # For now, we only support diagonal representations of variables defined on
+            # subdomains.
+            return False
+        if len(source.grids) < self._num_subdomains:
+            # This variable is not defined on all subdomains, so we cannot readily use a
+            # diagonal representation. This can be improved, but does not seem worth the
+            # effort at the moment.
+            return False
+        if variable.size != self._num_subdomain_cells:
+            # The variable has more than one dof per cell, so we cannot use a diagonal
+            # representation.
+            return False
+        return True
+
+    @staticmethod
+    def _values_without_derivatives(
+        variables: dict[pp.ad.Variable, np.ndarray], state: np.ndarray
+    ) -> dict[pp.ad.Variable, np.ndarray]:
+        """Represent variables by their values only, without tracking derivatives.
+
+        This is a cheap alternative to the Ad array representations, used when only the
+        value (not the Jacobian) of an operator is needed.
+
+        Parameters:
+            variables: Mapping from each variable to its indices in state.
+            state: State vector, ordered according to the variable indexer.
+
+        Returns:
+            A mapping from each variable to its values in state.
+
+        """
+        return {variable: state[indices] for variable, indices in variables.items()}
+
+    @staticmethod
+    def _diagonal_representation_map(
+        variables: dict[pp.ad.Variable, np.ndarray],
+        state: np.ndarray,
+        num_derivatives: int,
+    ) -> dict[pp.ad.Variable, pp.ad.DiagonalJacAdArray]:
+        """Represent variables suited for the diagonal representation by
+        DiagonalJacAdArrays.
+
+        Parameters:
+            variables: Mapping from each variable to its indices in state. All variables
+                must be suited for the diagonal representation (see
+                :meth:`_is_diagonal_representable`), and thus have the same size.
+            state: State vector, ordered according to the variable indexer.
+            num_derivatives: Number of columns in the Jacobians, that is, the size of
+                the variable indexer.
+
+        Returns:
+            A mapping from each variable to a DiagonalJacAdArray with a unit derivative
+            with respect to the variable's own indices.
+
+        """
+        indices = list(variables.values())
+        diagonal_arrays = pp.ad.initialize_diagonal_ad_arrays(
+            [state[ind] for ind in indices], indices, num_derivatives
+        )
+        return dict(zip(variables, diagonal_arrays))
+
+    @staticmethod
+    def _sparse_representation_map(
+        variables: dict[pp.ad.Variable, np.ndarray], state: np.ndarray
+    ) -> dict[pp.ad.Variable, pp.ad.SparseJacAdArray]:
+        """Represent variables not suited for the diagonal representation by slices of
+        a single, shared SparseJacAdArray.
+
+        Parameters:
+            variables: Mapping from each variable to its indices in state.
+            state: State vector, ordered according to the variable indexer.
+
+        Returns:
+            A mapping from each variable to a SparseJacAdArray with a unit derivative
+            with respect to the variable's own indices.
+
+        """
+        # Stack the per-variable indices to construct the shared array below. The
+        # per-variable indices are kept to split the array again afterwards.
+        variable_indices = list(variables.values())
+        if len(variable_indices) == 0:
+            all_indices = np.array([], dtype=int)
+        else:
+            all_indices = np.hstack(variable_indices)
+
+        # Only the entries belonging to these variables are populated; the rest (covered
+        # by the diagonal representation) are left at zero.
+        sparse_state = np.zeros_like(state)
+        sparse_state[all_indices] = state[all_indices]
+        sparse_array = pp.ad.initialize_partial_ad_array(sparse_state, all_indices)
+
+        # NOTE: In principle, the entries of sparse_array belonging to the diagonally
+        # represented variables should be zero. This is not verified here, since a
+        # variable can be present both in the diagonal form (covering all subdomains)
+        # and in a form restricted to some subdomains, which does not qualify for the
+        # diagonal representation; the latter then shows up here despite overlapping
+        # with the former. As an example, consider poromechanics with fractures: The
+        # mass balance uses the pressure on all subdomains, which receives the diagonal
+        # representation, while the momentum balance uses the pressure in the matrix
+        # only (through its gradient), which receives the sparse representation.
+
+        return {
+            variable: sparse_array[indices] for variable, indices in variables.items()
+        }
+
+    def _flatten_operator_tree(
+        self, op_list: Sequence[pp.ad.Operator]
+    ) -> list[pp.ad.Operator]:
+        # Loop over the operator tree to flatten it into a list of operators. This is
+        # used to simplify the parsing of the operators, and to enable caching of
+        # results for sub-operators.
+
+        flattened = []
+        for op in op_list:
+            flattened.extend(self._flatten_operator_tree(op.children))
+            flattened.append(op)
+        return flattened
+
     def _evaluate_single(
         self,
         op: pp.ad.Operator,
-        ad_base: np.ndarray | pp.ad.AdArray,
+        ad_base: Mapping[pp.ad.Variable, np.ndarray | pp.ad.AdArrayBase],
         equation_system: pp.EquationSystem,
-    ) -> float | np.ndarray | sps.spmatrix | pp.ad.AdArray:
+        variable_indexer: pp.ad.VariableIndexer,
+    ) -> float | np.ndarray | sps.spmatrix | pp.ad.AdArrayBase:
         """Evaluate a single operator.
 
         Parameters:
             op: The operator to evaluate.
-            ad_base: The base for the automatic differentiation. This should be an
-                AdArray if the derivative is requested, and a numpy array if not.
+            ad_base: Mapping from each variable in the operator tree of op to its
+                representation, as produced by :meth:`_initialize_variables`. Values
+                are AdArrays if the derivative is requested, and numpy arrays if not.
             equation_system: The EquationSystem wherein the system state is defined.
+            variable_indexer: The indexer that defines the arrangement in ad_base.
 
         Returns:
-            A numpy array or an AdArray representation of the operator op, depending on
-                whether the derivative is requested.
+            A numpy array or an Ad array representation of the operator op, depending
+                on whether the derivative is requested.
 
         """
         # If the operator is in the cache, return the cached value.
@@ -197,39 +543,59 @@ class AdParser:
         #    them according to the operator.
         if op.is_leaf():
             if isinstance(op, pp.ad.MixedDimensionalVariable):
-                if op.is_previous_iterate or op.is_previous_time:
-                    # Empty vector like the global vector of unknowns for prev time/iter
-                    # insert the values at the right dofs and slice.
-                    vals = np.empty_like(
-                        ad_base.val if isinstance(ad_base, pp.ad.AdArray) else ad_base
-                    )
-                    # List of indices for sub variables.
-                    dofs = []
-                    for sub_var in op.sub_vars:
-                        sub_dofs = equation_system.dofs_of([sub_var])
-                        vals[sub_dofs] = sub_var.parse(equation_system.mdg)
-                        dofs.append(sub_dofs)
+                # Check if the MDVariable is not active (not present in ad_base).
+                not_active_variable = False
+                num_not_in_indexer = sum(
+                    sub_var not in variable_indexer.indices for sub_var in op.sub_vars
+                )
+                if num_not_in_indexer > 0:
+                    not_active_variable = num_not_in_indexer == len(op.sub_vars)
+                    # It is in principly possible to evaluate variable which is active
+                    # on some domains and disabled on others, but we do not need this
+                    # yet, so it is not implemented. If we ever need it, the change
+                    # should be localized by restructuring the loops in this function.
+                    if not not_active_variable:
+                        raise NotImplementedError(
+                            "Evaluating MDVariables partially disabled on some domains "
+                            "is not supported yet."
+                        )
 
-                    return vals[np.hstack(dofs, dtype=int)] if dofs else np.array([])
+                if (
+                    op.is_previous_iterate
+                    or op.is_previous_time
+                    or op.is_reference
+                    or not_active_variable
+                ):
+                    # This relies on an assumption, that the domains within a single
+                    # MDVariable are ordered according to the MDG. If this assumption is
+                    # broken, this will not be the failure point, because it will fail
+                    # much earlier.
+                    vals = [
+                        sub_var.parse(equation_system.mdg) for sub_var in op.sub_vars
+                    ]
+                    return np.concatenate(vals) if len(vals) else np.array([])
                 else:
-                    # Fetch the values from the state vector.
-                    return ad_base[equation_system.dofs_of([op])]
+                    # Fetch the representation built for this variable.
+                    return ad_base[op]
 
             # Atomic variables.
             elif isinstance(op, pp.ad.Variable):
+                not_active_variable = op not in variable_indexer.indices
                 # If a variable represents a previous iteration or time, parse values.
-                if op.is_previous_iterate or op.is_previous_time:
+                if (
+                    op.is_previous_iterate
+                    or op.is_previous_time
+                    or op.is_reference
+                    or not_active_variable
+                ):
                     return op.parse(equation_system.mdg)
                 # Otherwise use the current time and iteration values.
                 else:
-                    return ad_base[equation_system.dofs_of([op])]
-            # All other leafs like discretizations or some wrapped data.
+                    return ad_base[op]
+            # All other leaves like discretizations or some wrapped data.
             else:
                 # Mypy complains because the return type of parse is Any.
                 res = op.parse(equation_system.mdg)  # type:ignore
-                # Profiling indicated that in this case, caching actually pays off, so
-                # we keep it.
-                self._cache[op] = res
                 return res
 
         if isinstance(op, pp.ad.ProjectionList):
@@ -242,7 +608,7 @@ class AdParser:
         # This is not a leaf, but a composite operator. Parse the children and combine
         # them according to the operator.
         child_values = [
-            self._evaluate_single(child, ad_base, equation_system)
+            self._evaluate_single(child, ad_base, equation_system, variable_indexer)
             for child in op.children
         ]
 
@@ -263,8 +629,7 @@ class AdParser:
                     child_values = child_values[::-1]
                     flipped = True
                 try:
-                    symbol = Operations.to_symbol(operation)
-                    res = eval(f"child_values[0] {symbol} child_values[1]")
+                    res = _BINARY_OP[operation](child_values[0], child_values[1])
 
                 except ValueError as exc:
                     msg = self._get_error_message(
@@ -291,7 +656,7 @@ class AdParser:
                 assert len(child_values) == 2
 
                 if operation == Operations.matmul and isinstance(child_values[0], list):
-                    # This is a special case for dealing with pp.ad.PorjectionList.
+                    # This is a special case for dealing with pp.ad.ProjectionList.
                     if all(
                         [
                             isinstance(c, pp.matrix_operations.ArraySlicer)
@@ -312,24 +677,24 @@ class AdParser:
                         )
 
                 if isinstance(child_values[0], np.ndarray) and isinstance(
-                    child_values[1], (pp.ad.AdArray, pp.ad.forward_mode.AdArray)
+                    child_values[1], pp.ad.AdArrayBase
                 ):
                     if operation == Operations.mul:
-                        # In the implementation of multiplication between an AdArray and
-                        # a numpy array (in the forward mode Ad), a * b and b * a do not
-                        # commute. Flip the order of the results to get the expected
-                        # behavior. This is permissible, since the elementwise product
-                        # commutes.
+                        # In the implementation of multiplication between an Ad
+                        # array and a numpy array (in the forward mode Ad), a * b and
+                        # b * a do not commute. Flip the order of the results to
+                        # get the expected behavior. This is permissible, since the
+                        # elementwise product commutes.
                         child_values = child_values[::-1]
 
                     # Mypy does not understand that the above if ensures that the type
                     # of the second operand is not a float, so we need to assert it.
                     assert not isinstance(child_values[1], float)
 
-                    # If the first operand is a numpy array and the second is an
-                    # AdArray, numpy will make the operation in a strange way, using its
+                    # If the first operand is a numpy array and the second is an Ad
+                    # array, numpy will make the operation in a strange way, using its
                     # broadcasting logic. Instead enforce the operation to be done by
-                    # the AdArray, using the relevant right-operation method.
+                    # the Ad array, using the relevant right-operation method.
                     try:
                         if operation == Operations.div:
                             return child_values[1].__rtruediv__(child_values[0])
@@ -347,8 +712,7 @@ class AdParser:
                         )
                         raise ValueError(msg) from exc
                 try:
-                    symbol = Operations.to_symbol(operation)
-                    res = eval(f"child_values[0] {symbol} child_values[1]")
+                    res = _BINARY_OP[operation](child_values[0], child_values[1])
                     return res
                 except ValueError as exc:
                     msg = self._get_error_message(
@@ -422,20 +786,20 @@ class AdParser:
         # Finally some information on sizes
         if isinstance(results[0], (sps.spmatrix, sps.sparray)):
             msg += f"First argument is a sparse matrix of size {results[0].shape}\n"
-        elif isinstance(results[0], pp.ad.AdArray):
+        elif isinstance(results[0], pp.ad.AdArrayBase):
             msg += (
-                f"First argument is an AdArray of size {results[0].val.size} "
-                f" and Jacobian of shape  {results[0].jac.shape} \n"
+                f"First argument is an Ad array of size {results[0].val.size} "
+                f" and Jacobian of shape  {results[0].sparse_jac.shape} \n"
             )
         elif isinstance(results[0], np.ndarray):
             msg += f"First argument is a numpy array of size {results[0].size}\n"
 
         if isinstance(results[1], (sps.spmatrix, sps.sparray)):
             msg += f"Second argument is a sparse matrix of size {results[1].shape}\n"
-        elif isinstance(results[1], pp.ad.AdArray):
+        elif isinstance(results[1], pp.ad.AdArrayBase):
             msg += (
-                f"Second argument is an AdArray of size {results[1].val.size} "
-                f" and Jacobian of shape  {results[1].jac.shape} \n"
+                f"Second argument is an Ad array of size {results[1].val.size} "
+                f" and Jacobian of shape  {results[1].sparse_jac.shape} \n"
             )
         elif isinstance(results[1], np.ndarray):
             msg += f"Second argument is a numpy array of size {results[1].size}\n"

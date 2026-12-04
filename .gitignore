@@ -80,9 +80,13 @@ $RECYCLE.BIN/
 *.msh
 *.geo
 *.geo_unrolled
+*.xao
 
 # Restart-related time step monitoring files
 times.json
+
+# Restart-related reference state data
+reference_state.npz
 
 # Paraview
 *.pvd

@@ -6,6 +6,9 @@ The tests fall into two categories:
 
 """
 
+from copy import deepcopy
+from typing import Literal
+
 import numpy as np
 import pytest
 import scipy.sparse as sps
@@ -16,6 +19,8 @@ from porepy.applications.md_grids import model_geometries
 from porepy.applications.md_grids.model_geometries import CubeDomainOrthogonalFractures
 from porepy.applications.test_utils import common_xpfa_tests as xpfa_tests
 from porepy.applications.test_utils import well_models
+from porepy.applications.test_utils.models import add_mixin
+from porepy.numerics.ad import GridEntity, OperatorSpace
 
 """Local utility functions."""
 
@@ -137,15 +142,18 @@ class UnitTestAdTpfaFlux(
         mdg.set_boundary_grid_projections()
         self.mdg = mdg
         self.nd = 2
-        self.set_well_network()
 
-    def _cell_projection(self, cell_id: int) -> sps.csr_matrix:
+    def _cell_projection(
+        self, cell_id: int, subdomains: list[pp.Grid]
+    ) -> pp.ad.SparseArray:
+        space = OperatorSpace.from_domains(subdomains, {GridEntity.cells: 1})
         if cell_id == 0:
-            return pp.ad.SparseArray(sps.csr_matrix(np.array([[1, 0], [0, 0]])))
+            mat = sps.csr_matrix(np.array([[1, 0], [0, 0]]))
         elif cell_id == 1:
-            return pp.ad.SparseArray(sps.csr_matrix(np.array([[0, 0], [0, 1]])))
+            mat = sps.csr_matrix(np.array([[0, 0], [0, 1]]))
         else:
             raise ValueError(f"Cell id {cell_id} is not valid.")
+        return pp.ad.SparseArray(mat, source=space, target=space)
 
     def permeability(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
         """Non-constant permeability tensor. Depends on pressure.
@@ -154,7 +162,7 @@ class UnitTestAdTpfaFlux(
         test function.
         """
         if len(subdomains) == 0:
-            return pp.wrap_as_dense_ad_array(0, size=0)
+            return pp.wrap_as_dense_ad_array(0, size=0, grids=subdomains)
 
         nc = sum([sd.num_cells for sd in subdomains])
         # K is a second order tensor having nd^2 entries per cell. 3d:
@@ -179,23 +187,26 @@ class UnitTestAdTpfaFlux(
         e_yy = self.e_i(subdomains, i=4, dim=tensor_dim)
         p = self.pressure(subdomains)
 
-        cell_0_projection = self._cell_projection(0)
-        cell_1_projection = self._cell_projection(1)
+        cell_0_projection = self._cell_projection(0, subdomains)
+        cell_1_projection = self._cell_projection(1, subdomains)
 
         # Non-constant component of the permeability in cell 0
         cell_0_permeability = (
-            e_xx @ cell_0_projection @ p + e_yy @ cell_0_projection @ p**2
+            e_xx @ cell_0_projection @ p
+            + e_yy @ cell_0_projection @ p ** pp.ad.Scalar(2)
         )
         # Non-constant component of the permeability in cell 1
         cell_1_permeability = (
-            pp.ad.Scalar(2) * e_xx @ cell_1_projection @ p**2
+            pp.ad.Scalar(2) * e_xx @ cell_1_projection @ p ** pp.ad.Scalar(2)
             + e_xy @ cell_1_projection @ p
             + e_yx @ cell_1_projection @ p
-            + pp.ad.Scalar(3) * e_yy @ cell_1_projection @ p**2
+            + pp.ad.Scalar(3) * e_yy @ cell_1_projection @ p ** pp.ad.Scalar(2)
         )
 
         return (
-            pp.wrap_as_dense_ad_array(all_vals, name="Constant_permeability_component")
+            pp.wrap_as_dense_ad_array(
+                all_vals, name="Constant_permeability_component", grids=subdomains
+            )
             + cell_0_permeability
             + cell_1_permeability
         )
@@ -212,7 +223,7 @@ class UnitTestAdTpfaFlux(
         """
         arr = self.params["vector_source"]
 
-        v = pp.wrap_as_dense_ad_array(arr, name="Vector_source")
+        v = pp.wrap_as_dense_ad_array(arr, name="Vector_source", grids=subdomains)
         return v
 
     def bc_type_darcy_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
@@ -425,7 +436,9 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
             # implementation of differentiable TPFA should equal the flux computed
             # using the standard TPFA discretization.
             vector_source_flux = base_vector_source[fi] * vector_source_array
-            assert np.isclose(projected_vs * trm, vector_source_flux)
+            np.testing.assert_allclose(
+                projected_vs * trm, vector_source_flux, atol=1e-10
+            )
 
             # Sanity check on the direction of the vector source term: A vector source
             # pointing in the same direction as the vector from cell center to face
@@ -437,7 +450,7 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
                 assert flux > flux_without_vs
             elif sgn_vs < 0:
                 assert flux < flux_without_vs
-            assert np.isclose(flux, computed_flux.val[fi])
+            np.testing.assert_allclose(flux, computed_flux.val[fi], atol=1e-10)
 
         # Fetch the transmissibility from the base discretization.
         diff = base_flux[fi].toarray().ravel()
@@ -452,7 +465,9 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
 
         diff[ci] += projected_vs * trm_diff
 
-        assert np.allclose(diff, computed_flux.jac[fi].toarray().ravel())
+        np.testing.assert_allclose(
+            diff, computed_flux.jac[fi].toarray().ravel(), atol=1e-10
+        )
 
     # On Neumann faces, the computed flux should equal the boundary condition. The
     # derivative should be zero.
@@ -460,7 +475,9 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
         computed_flux.val[model._neumann_face]
         == model._neumann_flux * div[1, model._neumann_face]
     )
-    assert np.allclose(computed_flux.jac[model._neumann_face].toarray(), 0)
+    np.testing.assert_allclose(
+        computed_flux.jac[model._neumann_face].toarray(), 0, atol=1e-10
+    )
 
     # Test flux calculation on internal face. This is a bit more involved, as we need to
     # compute the harmonic mean of the two transmissibilities and its derivative.
@@ -506,7 +523,7 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
         # the mpfa one.
         flux = trm_full.dot([p0, p1]) + base_vector_source[fi] * vector_source_array
 
-        assert np.isclose(flux, computed_flux.val[fi])
+        np.testing.assert_allclose(flux, computed_flux.val[fi], atol=1e-10)
 
     trm_diff = np.array(
         [trm_full[0] + trm_diff_p0 * p_diff, trm_full[1] - trm_diff_p1 * p_diff]
@@ -514,7 +531,11 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
     vector_source_diff = np.array(
         [trm_diff_p0 * vs_diff, -trm_diff_p1 * vs_diff]
     ).ravel()
-    assert np.allclose(trm_diff + vector_source_diff, computed_flux.jac[fi].toarray())
+    np.testing.assert_allclose(
+        trm_diff + vector_source_diff,
+        computed_flux.jac[fi].toarray().ravel(),
+        atol=1e-10,
+    )
 
     ####
     # Test the potential trace calculation
@@ -556,11 +577,12 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
         # pressure in the adjacent cell, 2) a pressure difference between the cell and
         # the face which drives the given flux, and 3) a contribution from the vector
         # source term.
-        assert np.isclose(
+        np.testing.assert_allclose(
             potential_trace.val[model._neumann_face],
             p1
             + dp * model._neumann_flux
             + (base_vector_source_bound[model._neumann_face] * vector_source_array)[0],
+            atol=1e-10,
         )
 
     # Check the derivative of the potential trace reconstruction: Fetch the cell
@@ -570,17 +592,21 @@ def test_transmissibility_calculation(vector_source: bool, base_discr: str):
     # derivative of the transmissibility.
     cell_contribution[ci] += dp_diff * model._neumann_flux
 
-    assert np.allclose(
-        potential_trace.jac[model._neumann_face].toarray(), cell_contribution
+    np.testing.assert_allclose(
+        potential_trace.jac[model._neumann_face].toarray().ravel(),
+        cell_contribution,
+        atol=1e-10,
     )
 
     # On a Dirichlet face, the potential trace should be equal to the Dirichlet value.
-    assert np.isclose(
-        potential_trace.val[model._nonzero_dirichlet_face], model._dirichlet_pressure
+    np.testing.assert_allclose(
+        potential_trace.val[model._nonzero_dirichlet_face],
+        model._dirichlet_pressure,
+        atol=1e-10,
     )
     # The derivative of the potential trace with respect to the pressure should be zero,
     # as the potential trace is constant.
-    assert np.allclose(
+    np.testing.assert_allclose(
         potential_trace.jac[model._nonzero_dirichlet_face].toarray(), 0, atol=1e-15
     )
 
@@ -605,14 +631,14 @@ class DiffTpfaGridsOfAllDimensions(
         if params["grid_type"] == "cartesian":
             params["meshing_arguments"] = {"cell_size": 0.5}
         else:  # Simplex
-            params["mesh_args"] = {"mesh_size_frac": 0.5, "mesh_size_min": 0.5}
+            params["mesh_args"] = {"mesh_size_fracture": 0.5, "mesh_size_min": 0.5}
 
         super().__init__(params)
 
     def permeability(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
         """Non-constant permeability tensor, the y-component depends on pressure."""
         if len(subdomains) == 0:
-            return pp.wrap_as_dense_ad_array(0, size=0)
+            return pp.wrap_as_dense_ad_array(0, size=0, grids=subdomains)
 
         nc = sum([sd.num_cells for sd in subdomains])
         # K is a second order tensor having nd^2 entries per cell. 3d:
@@ -629,10 +655,9 @@ class DiffTpfaGridsOfAllDimensions(
         # Basis vector for the yy-component
         e_yy = self.e_i(subdomains, i=4, dim=tensor_dim)
 
-        return (
-            pp.wrap_as_dense_ad_array(all_vals, name="Constant_permeability_component")
-            + e_yy @ self.pressure(subdomains) ** 2
-        )
+        return pp.wrap_as_dense_ad_array(
+            all_vals, name="Constant_permeability_component", grids=subdomains
+        ) + e_yy @ self.pressure(subdomains) ** pp.ad.Scalar(2)
 
     def initial_condition(self):
         """Set a random initial condition, to avoid the trivial case of a constant
@@ -693,6 +718,7 @@ def test_diff_tpfa_on_grid_with_all_dimensions(base_discr: str, grid_type: str):
 
 class WithoutDiffTpfa(
     FluxDiscretization,
+    model_geometries.SquareDomainOrthogonalFractures,
     pp.MassAndEnergyBalance,
 ):
     """Helper class to test that the methods for differentiating diffusive fluxes and
@@ -725,7 +751,7 @@ class WithDiffTpfa(
     def permeability(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
         """Constant permeability tensor."""
         if len(subdomains) == 0:
-            return pp.wrap_as_dense_ad_array(0, size=0)
+            return pp.wrap_as_dense_ad_array(0, size=0, grids=subdomains)
 
         nc = sum([sd.num_cells for sd in subdomains])
         tensor_dim = 3**2
@@ -736,36 +762,201 @@ class WithDiffTpfa(
         all_vals[8::tensor_dim] = 1
 
         return pp.wrap_as_dense_ad_array(
-            all_vals, name="Constant_permeability_component"
+            all_vals, name="Constant_permeability_component", grids=subdomains
         )
 
 
+@pytest.mark.parametrize("fracture_indices", [[], [0, 1]])
 @pytest.mark.parametrize("base_discr", ["tpfa", "mpfa"])
-def test_diff_tpfa_and_standard_tpfa_give_same_linear_system(base_discr: str):
+def test_diff_tpfa_and_standard_tpfa_give_same_linear_system(
+    base_discr: str, fracture_indices: list[int]
+):
     """Discretize the same problem with a standard TPFA discretization and a
     differentiable TPFA discretization, where the latter also has a constant
     permeability, but given on 'differentiable form'. The Jacobian matrix and the
-    residual vectors should be the same.
+    residual vectors should be the same, and so should the Darcy and Fourier fluxes on
+    all faces.
+
+    With fractures, the interface fluxes enter the fluxes on the internal boundaries.
+    The Fourier flux enters the energy balance directly, hence an error there also
+    shows up in the linear system, while the Darcy flux on internal boundaries is only
+    checked through the flux values.
     """
     params = {
         "darcy_flux_discretization": base_discr,
         "fourier_flux_discretization": base_discr,
+        "fracture_indices": fracture_indices,
         "times_to_export": [],
     }
-    model_without_diff = WithoutDiffTpfa(params.copy())
+    model_without_diff = WithoutDiffTpfa(deepcopy(params))
     model_with_diff = WithDiffTpfa(params)
 
-    matrix, vector = [], []
+    matrix, vector, darcy_flux, fourier_flux = [], [], [], []
 
     for mod in [model_without_diff, model_with_diff]:
         mod.prepare_simulation()
-        mod.assemble_linear_system()
+        linear_system = mod.assemble_linear_system()
+        assert linear_system.matrix is not None
 
-        matrix.append(mod.linear_system[0])
-        vector.append(mod.linear_system[1])
+        matrix.append(linear_system.matrix)
+        vector.append(linear_system.rhs)
 
-    assert np.allclose(matrix[0].toarray(), matrix[1].toarray())
-    assert np.allclose(vector[0], vector[1])
+        subdomains = mod.mdg.subdomains()
+        darcy_flux.append(mod.equation_system.evaluate(mod.darcy_flux(subdomains)))
+        fourier_flux.append(mod.equation_system.evaluate(mod.fourier_flux(subdomains)))
+
+    np.testing.assert_allclose(matrix[0].toarray(), matrix[1].toarray(), atol=1e-10)
+    np.testing.assert_allclose(vector[0], vector[1], atol=1e-10)
+    np.testing.assert_allclose(darcy_flux[0], darcy_flux[1], atol=1e-10)
+    np.testing.assert_allclose(fourier_flux[0], fourier_flux[1], atol=1e-10)
+
+
+class DiffTpfaNewtonPerformanceGeometry(
+    FluxDiscretization,
+    pp.applications.boundary_conditions.model_boundary_conditions.HydrostaticBoundaryPressureValues,
+    pp.SinglePhaseFlow,
+):
+    """Model class to test the performance of Newton's method with and without the
+    differentiable tpfa mixin.
+
+    """
+
+    def set_fractures(self) -> None:
+        """Set the fractures in the domain."""
+        if self.params["include_fracture"]:
+            length = self.domain.bounding_box["xmax"] / 3
+            r = self.units.convert_units(length / 2, "m")
+
+            points = np.array([[-r, 0], [r, 0]]).T
+            self._fractures = [pp.LineFracture(points)]
+        else:
+            self._fractures = []
+
+    def domain_size(self) -> float:
+        """Return the size of the domain."""
+        return 2
+
+    def set_domain(self) -> None:
+        """Set the cube domain."""
+        sz = self.domain_size() / 2
+        bounding_box = {
+            "xmin": self.units.convert_units(-sz, "m"),
+            "xmax": self.units.convert_units(sz, "m"),
+            "ymin": self.units.convert_units(-sz, "m"),
+            "ymax": self.units.convert_units(sz, "m"),
+        }
+        self._domain = pp.Domain(bounding_box)
+
+    def permeability(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
+        if self.params["constant_permeability"]:
+            return super().permeability(subdomains)
+        else:
+            domain = OperatorSpace.from_domains(subdomains, {GridEntity.cells: 1})
+            range_ = OperatorSpace.from_domains(subdomains, {GridEntity.cells: 1})
+
+            f_max = pp.ad.Function(pp.ad.maximum, "maximum_function", domain, range_)
+            permeability = pp.ad.Scalar(self.solid.permeability) * f_max(
+                self.pressure(subdomains), pp.ad.Scalar(1e-5)
+            )
+            return self.isotropic_second_order_tensor(subdomains, permeability)
+
+    def add_nonlinear_darcy_flux_discretization(self) -> None:
+        """Poromechanics rely by default on Darcy flux re-discretization.
+
+        The re-discretization is performed only on subdomains with
+        ``dim < nd`` due to changes in aperture!
+        The default behavior defined here concerns only those domains.
+
+        """
+
+        self.add_nonlinear_diffusive_flux_discretization(
+            self.darcy_flux_discretization(self.mdg.subdomains()).flux(),
+        )
+
+
+# @pytest.mark.skipped  # reason: slow
+@pytest.mark.parametrize("base_scheme", ["tpfa", "mpfa"])
+@pytest.mark.parametrize("gravity", [True, False])
+@pytest.mark.parametrize("include_fracture", [True, False])
+@pytest.mark.parametrize("constant_permeability", [True, False])
+def test_diff_tpfa_newton_performance(
+    base_scheme: Literal["mpfa", "tpfa"],
+    gravity: bool,
+    include_fracture: bool,
+    constant_permeability: bool,
+):
+    """Verify that the solutions computed with and without diff-tpfa are consistent,
+    and that inclusion of the diffenetiable tpfa does not increase the number of
+    Newton iterations.
+
+    Parameters:
+        base_scheme: Spatial discretization scheme for diffusive equations.
+        gravity: Whether to include gravity.
+        include_fracture: If True, a single fracture will be included in the domain.
+        constant_permeability: If False, a non-linearity will be included in the
+            permeability tensor.
+
+    """
+    model_params = {
+        "time_manager": pp.TimeManager(
+            schedule=[0, pp.DAY],
+            dt_init=pp.DAY,
+            constant_dt=True,
+        ),
+        "include_fracture": include_fracture,
+        "meshing_arguments": {"cell_size": 0.3},
+        "darcy_flux_discretization": base_scheme,
+        "grid_type": "simplex",
+        "constant_permeability": constant_permeability,
+    }
+    solver_params = {
+        "nl_convergence_inc_atol": 1e-6,
+        "nl_convergence_res_atol": np.inf,
+        "nl_max_iterations": 25,
+    }
+
+    models = []
+    num_iters = []
+    pressures = []
+
+    if include_fracture:
+        interface_darcy_fluxes = []
+
+    # Solve problem with and without differentiable tpfa, gather statistics.
+    for differentiable in [True, False]:
+        model_class = DiffTpfaNewtonPerformanceGeometry
+        if gravity:
+            model_class = add_mixin(pp.constitutive_laws.GravityForce, model_class)
+        if differentiable:
+            model_class = add_mixin(pp.constitutive_laws.DarcysLawAd, model_class)
+
+        m = model_class(deepcopy(model_params))
+        pp.run_time_dependent_model(m, solver_params)
+        num_iters.append(m.nonlinear_solver_statistics.num_iterations)
+
+        sds = m.mdg.subdomains()
+        intfs = m.mdg.interfaces()
+
+        equation_system = m.equation_system
+        pressures.append(equation_system.evaluate(m.pressure(sds)))
+
+        if include_fracture:
+            interface_darcy_fluxes.append(
+                equation_system.evaluate(m.interface_darcy_flux(intfs))
+            )
+
+    if constant_permeability:
+        assert num_iters[0] == num_iters[1]
+    else:
+        assert num_iters[0] <= num_iters[1]
+    # The two runs may take different Newton paths, so the solutions agree only up to
+    # the convergence tolerance.
+    atol = solver_params["nl_convergence_inc_atol"]
+    np.testing.assert_allclose(pressures[0], pressures[1], atol=atol)
+    if include_fracture:
+        np.testing.assert_allclose(
+            interface_darcy_fluxes[0], interface_darcy_fluxes[1], atol=atol
+        )
 
 
 class DiffTpfaFractureTipsInternalBoundaries(
@@ -813,24 +1004,53 @@ class DiffTpfaFractureTipsInternalBoundaries(
         values = np.random.rand(num_dofs)
         self.equation_system.set_variable_values(values, iterate_index=0)
 
+    def meshing_arguments(self) -> dict:
+        """Override parent class mesh size arguments to reduce the computational
+        time."""
+        ls = self.units.convert_units(1, "m")
 
-@pytest.mark.parametrize("base_discr", ["tpfa", "mpfa"])
-def test_flux_potential_trace_on_tips_and_internal_boundaries(base_discr: str):
+        mesh_sizes = {
+            "cell_size": 1.0 * ls,
+            "cell_size_fracture": 1.0 * ls,
+            "cell_size_boundary": 1.0 * ls,
+            "refinement_proximity_multiplier": 1e-6,
+            "refinement_size_multiplier": 1.0,
+        }
+        return mesh_sizes
+
+
+def test_flux_potential_trace_on_tips_and_internal_boundaries():
     """Test that the flux and potential trace can be computed on fracture tips and
     internal boundaries.
 
     Both Darcy and Fourier fluxes are tested.
 
-    For the fluxes, we test that the Jacobian matrix is zero on the Neumann faces (which
-    include fracture tips, internal boundaries, and any external boundaries that are
-    assigned a Neumann boundary condition). On tips we also test that the potential
-    trace is equal to the pressure in the adjacent cell.
+    For the fluxes, we test that the Jacobian matrix is zero on fracture tips and on
+    external boundaries that are assigned a Neumann boundary condition, where the flux
+    is given by the boundary condition alone. On internal boundaries, the flux should be
+    the interface flux of the matching mortar cell, with the sign of the face normal,
+    and depend on nothing else. On tips we also test that the potential trace is equal
+    to the pressure in the adjacent cell.
+
+    Note for posterity: The test is only performed with Tpfa as a base discretization,
+    since the tested properties will not hold for Mpfa in general. Specifically:
+    - The flux expression for a Neumann face will depend on the pressures (and
+      permeabilties) in multiple nearby cells, and hence pick up non-zero terms in the
+      Jacobian matrix. The only constraint Mpfa puts on these dependencies is that, for
+      a solution computed with Mpfa, the flux contributions from these cells will cancel
+      out, but save from this, they can be non-zero (and so can the derivatives of the
+      permability). This is in contrast with the tpfa discretization, where a single
+      interior cell contributes to the flux over the Neumann face, hence this must be
+      zero for the flux to be dependent on the given boundary condition only.
+    - The potential trace on a tip or internal boundary will in general depend on the
+      pressures in multiple nearby cells, and hence not be equal to the pressure in the
+      adjacent cell.
 
     """
     model = DiffTpfaFractureTipsInternalBoundaries(
         {
-            "darcy_flux_discretization": base_discr,
-            "fourier_flux_discretization": base_discr,
+            "darcy_flux_discretization": "tpfa",
+            "fourier_flux_discretization": "tpfa",
             "times_to_export": [],
         }
     )
@@ -841,62 +1061,81 @@ def test_flux_potential_trace_on_tips_and_internal_boundaries(base_discr: str):
     for sd in mdg.subdomains():
         data = mdg.subdomain_data(sd)
 
-        # For both Darcy and Fourier flux, check that the Jacobian matrix is zero on
-        # Neumann faces.
-        bc_darcy = data[pp.PARAMETERS][model.darcy_keyword]["bc"]
-        darcy_flux = model.equation_system.evaluate(
-            model.darcy_flux([sd]), derivative=True
-        )
-        assert np.allclose(darcy_flux.jac[bc_darcy.is_neu].data, 0)
+        internal_boundary = sd.tags["fracture_faces"]
+        interfaces = model.subdomains_to_interfaces([sd], [1])
+        # Sign of the face normal relative to the adjacent cell.
+        internal_boundary_sign = sd.signs_and_cells_of_boundary_faces(
+            np.flatnonzero(internal_boundary)
+        )[0]
+        variable_values = model.equation_system.get_variable_values(iterate_index=0)
 
-        bc_fourier = data[pp.PARAMETERS][model.fourier_keyword]["bc"]
-        fourier_flux = model.equation_system.evaluate(
-            model.fourier_flux([sd]), derivative=True
-        )
-        assert np.allclose(fourier_flux.jac[bc_fourier.is_neu].data, 0)
+        for flux, interface_flux, keyword in [
+            (model.darcy_flux, model.interface_darcy_flux, model.darcy_keyword),
+            (model.fourier_flux, model.interface_fourier_flux, model.fourier_keyword),
+        ]:
+            computed = model.equation_system.evaluate(flux([sd]), derivative=True)
 
-        if base_discr == "tpfa":
-            # On immersed fracture tips, we know that the flux is zero (homogeneous
-            # Neumann condition). For TPFA, we can thus verify that the reconstructed
-            # potential trace is equal to the pressure in the adjacent cell, since this
-            # is the only way to get zero flux with that scheme. We cannot do a similar
-            # test for MPFA, since the potential trace reconstruction involves other
-            # cells and boundary conditions on other faces - meaning that the potential
-            # trace on the tip face is not necessarily equal to the pressure in the
-            # adjacent cell.
+            # The Jacobian matrix is zero on Neumann faces other than internal
+            # boundaries.
+            bc = data[pp.PARAMETERS][keyword]["bc"]
+            other_neumann = np.logical_and(bc.is_neu, np.logical_not(internal_boundary))
+            np.testing.assert_allclose(computed.jac[other_neumann].data, 0, atol=1e-10)
 
-            # Get the indices of the fracture tip faces and that of the adjacent cell.
-            tip_faces = np.where(
-                np.logical_and(
-                    sd.tags["tip_faces"],
-                    np.logical_not(sd.tags["domain_boundary_faces"]),
-                )
-            )[0]
-            _, tip_cells = sd.signs_and_cells_of_boundary_faces(tip_faces)
-
-            # Check that the pressure trace is equal to the pressure in the adjacent
-            # cell.
-            pressure_trace = model.equation_system.evaluate(
-                model.potential_trace(
-                    [sd],
-                    model.pressure,
-                    model.permeability,
-                    model.combine_boundary_operators_darcy_flux,
-                    "darcy_flux",
-                )
+            # On internal boundaries, the flux is the interface flux of the matching
+            # mortar cell, with the sign of the face normal. Thus each row of the
+            # Jacobian matrix has a single entry, in an interface flux column, equal to
+            # that sign, and the flux depends on nothing else.
+            jac_internal = computed.jac[internal_boundary].tocsr()
+            jac_internal.eliminate_zeros()
+            interface_dofs = model.equation_system.dofs_of([interface_flux(interfaces)])
+            np.testing.assert_array_equal(np.diff(jac_internal.indptr), 1)
+            assert np.all(np.isin(jac_internal.indices, interface_dofs))
+            np.testing.assert_allclose(jac_internal.data, internal_boundary_sign)
+            np.testing.assert_allclose(
+                computed.val[internal_boundary],
+                jac_internal @ variable_values,
+                atol=1e-10,
             )
-            p = model.equation_system.evaluate(model.pressure([sd]))
-            assert np.allclose(pressure_trace[tip_faces], p[tip_cells])
-            # Check that the temperature trace is equal to the temperature in the
-            # adjacent cell.
-            temperature_trace = model.equation_system.evaluate(
-                model.potential_trace(
-                    [sd],
-                    model.temperature,
-                    model.thermal_conductivity,
-                    model.combine_boundary_operators_fourier_flux,
-                    "fourier_flux",
-                )
+
+        # On immersed fracture tips, we know that the flux is zero (homogeneous Neumann
+        # condition). For TPFA, we can thus verify that the reconstructed potential
+        # trace is equal to the pressure in the adjacent cell, since this is the only
+        # way to get zero flux with that scheme.
+
+        # Get the indices of the fracture tip faces and that of the adjacent cell.
+        tip_faces = np.where(
+            np.logical_and(
+                sd.tags["tip_faces"],
+                np.logical_not(sd.tags["domain_boundary_faces"]),
             )
-            T = model.equation_system.evaluate(model.temperature([sd]))
-            assert np.allclose(temperature_trace[tip_faces], T[tip_cells])
+        )[0]
+        _, tip_cells = sd.signs_and_cells_of_boundary_faces(tip_faces)
+
+        # Check that the pressure trace is equal to the pressure in the adjacent
+        # cell.
+        pressure_trace = model.equation_system.evaluate(
+            model.potential_trace(
+                [sd],
+                model.pressure,
+                model.permeability,
+                model.combine_boundary_operators_darcy_flux,
+                "darcy_flux",
+            )
+        )
+        p = model.equation_system.evaluate(model.pressure([sd]))
+        np.testing.assert_allclose(pressure_trace[tip_faces], p[tip_cells], atol=1e-10)
+        # Check that the temperature trace is equal to the temperature in the
+        # adjacent cell.
+        temperature_trace = model.equation_system.evaluate(
+            model.potential_trace(
+                [sd],
+                model.temperature,
+                model.thermal_conductivity,
+                model.combine_boundary_operators_fourier_flux,
+                "fourier_flux",
+            )
+        )
+        T = model.equation_system.evaluate(model.temperature([sd]))
+        np.testing.assert_allclose(
+            temperature_trace[tip_faces], T[tip_cells], atol=1e-10
+        )

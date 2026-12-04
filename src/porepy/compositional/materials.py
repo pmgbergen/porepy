@@ -15,7 +15,7 @@ For converting values on the fly, see :meth:`~porepy.models.units.Units.convert_
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, asdict, dataclass, field, is_dataclass
-from typing import Any, Callable, ClassVar, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, TypeVar, cast
 
 import porepy as pp
 
@@ -370,6 +370,7 @@ class SolidConstants(Constants):
             "permeability": "m^2",
             "porosity": "-",
             "residual_aperture": "m",
+            "rock_compressibility": "Pa^-1",
             "shear_modulus": "Pa",
             "skin_factor": "-",
             "specific_heat_capacity": "J * kg^-1 * K^-1",
@@ -415,6 +416,8 @@ class SolidConstants(Constants):
     porosity: number = 0.1
 
     residual_aperture: number = 0.1
+
+    rock_compressibility: number = 0.0
 
     shear_modulus: number = 1.0
 
@@ -466,16 +469,22 @@ class FractureDamageSolidConstants(SolidConstants):
     SI_units: ClassVar[dict[str, str]] = dict(**SolidConstants.SI_units)
     SI_units.update(
         {
-            "initial_dilation_damage": "-",
-            "initial_friction_damage": "-",
+            "residual_dilation_damage": "-",
+            "residual_friction_damage": "-",
             "dilation_damage_decay": "-",
             "friction_damage_decay": "-",
+            "characteristic_fracture_roughness": "m",
+            "uniaxial_compressive_strength": "Pa",
         }
     )
-    initial_friction_damage: float = 1.0
+    # Initial value 1 implies no frictional damage, 0.0 implies no damage at all.
+    # Consider renaming to `friction_damage_weight`.
+    residual_friction_damage: float = 1.0
     friction_damage_decay: float = 0.0
-    initial_dilation_damage: float = 1.0
+    residual_dilation_damage: float = 1.0
     dilation_damage_decay: float = 0.0
+    characteristic_fracture_roughness: float = 1.0
+    uniaxial_compressive_strength: float = 1.0
 
 
 @dataclass(kw_only=True, eq=False)

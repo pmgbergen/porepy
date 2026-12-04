@@ -21,8 +21,8 @@ Important:
 
 from __future__ import annotations
 
-from typing import List, Tuple, Callable, Sequence, cast, Optional, Literal
-import numpy as np
+from typing import TYPE_CHECKING, Callable, Sequence, cast, List, Tuple, Optional, Literal
+
 import porepy as pp
 
 
@@ -57,8 +57,9 @@ __all__ = [
     "PointWellModel",
 ]
 
-DomainFunctionType = pp.DomainFunctionType
-ExtendedDomainFunctionType = pp.ExtendedDomainFunctionType
+if TYPE_CHECKING:
+    DomainFunctionType = pp.DomainFunctionType
+    ExtendedDomainFunctionType = pp.ExtendedDomainFunctionType
 
 _FORMULA_ELEMENT_TOKEN_RE = re.compile(r"[A-Z][a-z]?")
 _CHARGE_SYMBOL = "Z"
@@ -885,7 +886,7 @@ class CompositionalVariables(pp.VariableMixin, _MixtureDOFHandler):
         if self.fluid.num_components == 1:
 
             def fraction(domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
-                return pp.ad.Scalar(1.0, "single_feed_fraction")
+                return pp.ad.Scalar(1.0, "single_feed_fraction", domains=domains)
         elif component in self.fluid.solid_components:
 
             def fraction(domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
@@ -973,7 +974,7 @@ class CompositionalVariables(pp.VariableMixin, _MixtureDOFHandler):
         if self.fluid.num_phases == 1:
 
             def saturation(subdomains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
-                return pp.ad.Scalar(1.0, "single_phase_saturation")
+                return pp.ad.Scalar(1.0, "single_phase_saturation", domains=subdomains)
 
         # NOTE: If the reference phase is independent, below elif-clause will be
         # executed.
@@ -1013,7 +1014,7 @@ class CompositionalVariables(pp.VariableMixin, _MixtureDOFHandler):
         if self.fluid.num_phases == 1:
 
             def fraction(domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
-                return pp.ad.Scalar(1.0, "single_phase_fraction")
+                return pp.ad.Scalar(1.0, "single_phase_fraction", domains=domains)
 
         elif phase.state == PhysicalState.solid:
             # here set the fraction of solid phase to 0 because it is related to saturation
@@ -1088,7 +1089,9 @@ class CompositionalVariables(pp.VariableMixin, _MixtureDOFHandler):
 
             def fraction(domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
                 return pp.ad.Scalar(
-                    1.0, "single_component_single_phase_extended_fraction"
+                    1.0,
+                    "single_component_single_phase_extended_fraction",
+                    domains=domains,
                 )
 
         # If no unified equilibrium, calling the extended fractions will raise an error.
@@ -1144,7 +1147,9 @@ class CompositionalVariables(pp.VariableMixin, _MixtureDOFHandler):
 
             def fraction(domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
                 return pp.ad.Scalar(
-                    1.0, f"single_partial_fraction_{component.name}_{phase.name}"
+                    1.0,
+                    f"single_partial_fraction_{component.name}_{phase.name}",
+                    domains=domains,
                 )
 
         # Case only 1 phase in entire mixture, partial fractions are equal to overall

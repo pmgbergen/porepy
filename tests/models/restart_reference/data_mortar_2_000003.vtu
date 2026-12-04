@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<VTKFile type="UnstructuredGrid" version="0.1" byte_order="LittleEndian" compressor="vtkZLibDataCompressor">
+<!--This file was created by meshio v5.3.5-->
+<UnstructuredGrid>
+<Piece NumberOfPoints="64" NumberOfCells="64">
+<Points>
+<DataArray type="Float64" Name="Points" NumberOfComponents="3" format="binary">
+AQAAAACAAAAABgAAiQAAAA==eJztkTEOwCAIRdGm5/L+m0dwdOQITSNq+JWaNHWT5YcnonyI7kiBhoG85jPO4Ru33sV73NQLP0Q9KPLa5zTm0HW9f6mPwiO8k0U7d8KdOk+trvLxvP0/43z7/6//GLP5V+/F2gcb9UTaT9v/973wY09FY/PfA9f+277rHPtgbP91/3X+X0btucU=
+</DataArray>
+</Points>
+<Cells>
+<DataArray type="Int64" Name="connectivity" format="binary">
+AQAAAACAAAAABgAACAEAAA==eJx1jtkyQ2EYBK3ZRIglyQmCIBuCIBvi/d/KhZ6bqZpz01V9Zub7a1v/Xx0ewkrw+mr2fzv0duF+2FGvbjntK6+divkdWIVHcA+WYQOW4IHlq+YbwSuvuyXzZctrR++pmu/CS3gFO8Efh14z9E7hedhpWl65ruW10zF/Agt4Dc9gG/ZgC15YvjDfC1553W2Zb1teO3pPYX4En+AzHAd/E3r90LuF92GnH/Ijy6s/Nn8HJ/AFPsAhnMIBfLT8xPw0eOV1d2B+aHnt6D0T80v4DX/gKvjX0JuF3hv8CDuzkF9aXv2V+Xe4hr/wEy7gBs7hl+XX5jfBK6+7c/MLy2tH71mb/wPj7Ri/
+</DataArray>
+<DataArray type="Int64" Name="offsets" format="binary">
+AQAAAACAAAAAAgAAiQAAAA==eJwtxdFmAgAAAMCIGBERIyIiImJERERERERERMQYIyIiIiIiIiIiIiIiIqJP66G7lwsGPkL+ctgRRx3zt+NOOOmU084465x/nHfBRZdcdsVV11x3w0233HbHXffc96///O+Bhx557ImnnnnuhZdeee2Nt95574OPPvnsi6+++e6Hn375DcTwGGE=
+</DataArray>
+<DataArray type="Int64" Name="types" format="binary">
+AQAAAACAAAAAAgAAEAAAAA==eJxjZYAA1lF6RNIARw8BQQ==
+</DataArray>
+</Cells>
+<PointData>
+<DataArray type="Int64" Name="node_id" format="binary">
+AQAAAACAAAAAAgAASwAAAA==eJzlz7kBgkAAAMFDHnlEVH4B6b9LAiahBjeZeEM4i3hjzIQpM96Zs2DJig/WfLLhi29+2LJjz4EjJ878cuHKjT/u4dq//h9HLQPh
+</DataArray>
+</PointData>
+<CellData>
+<DataArray type="Int64" Name="cell_id" format="binary">
+AQAAAACAAAAAAgAASwAAAA==eJzlz7kBgkAAAMFDHnlEVH4B6b9LAiahBjeZeEM4i3hjzIQpM96Zs2DJig/WfLLhi29+2LJjz4EjJ878cuHKjT/u4dq//h9HLQPh
+</DataArray>
+<DataArray type="Int64" Name="grid_dim" format="binary">
+AQAAAACAAAAAAgAAEAAAAA==eJxjYoAAplF6RNIAhAAAgQ==
+</DataArray>
+<DataArray type="Float64" Name="interface_darcy_flux" format="binary">
+AQAAAACAAAAAAgAACwIAAA==eJwBAAL//c7kBXKxGpG/irgtbSETTL9hYshvpaYoPxB8V7gW44e/rN8pSwEbkb8pl8PZuzF1P7BACvK0vnm/JHExJ5uaW7923Fc93mBiv0L/tpJKbD0/OogDdO1kkb/p1+8rRxGOv2Sh3ioUuU2/sKbfwXaajb+gRR6LBDwmP8qlrMfFpX4/+JVaIcYGlr+8YmgwD+lQvzXoKHD+ECM/fRRxVLL8k7/uW8rVXgqTv9gl7Wa0EE+/giY7Q/Wufb/DZ9s08J9evxnesTY1ZGS/foEN0kt+Oz8lODWv3A2Uvx44WR3ZXJW/X/66Akz0UL9U21OtjBqWv2MHC5YruiM/r/U8VchRXb/qxp284H9Mv/3N2XM4s6e/7SWa7bDarr8cgO6+RmeCvy8/e7v4apa//g+nwsU5cb8HvWlPqEpWv+udpAJn4ZC/yx8sZ/69kb8PaSB78tOZv7IJuX3cT0q/BtBlz66YUL+cD6FHPwudv+BDkNwK30e/6pdeYIdPmL/FpsigyOxgv4g278Y7ZEy/kBm+UdCkp78jN4EjDXqvv4uM9UtWaYK/OT7XqWJHkr8u/1G3pndxvwybtkq9AFa/cvfEXuVfgL+WTkSyR2iNvzObjwBU8ZW/44WGr6IJSr/O6VHdRX5Qv61c50jiwp+/UHfG3bLgSL+8sMd7aBmXv/gVCwQ5I2C/sUAI8A==
+</DataArray>
+<DataArray type="Int64" Name="interface_id" format="binary">
+AQAAAACAAAAAAgAADwAAAA==eJxjYBjZgHGE0wASgAAh
+</DataArray>
+<DataArray type="Int64" Name="is_mortar" format="binary">
+AQAAAACAAAAAAgAAEAAAAA==eJxjZIAAxlF6RNIAQwAAQQ==
+</DataArray>
+<DataArray type="Int64" Name="mortar_side" format="binary">
+AQAAAACAAAAAAgAAGAAAAA==eJxjZIAAxgGimQaYHih/Dxb/AwBbgABh
+</DataArray>
+<DataArray type="Float64" Name="u_interface" NumberOfComponents="3" format="binary">
+AQAAAACAAAAABgAAJwUAAA==eJxNlH001FkYx1lqNG3NvrSk9pTZEiUn7UZ00EUr27EyJe2YyLZqkrwUNasmtI1sUa0orZcKEZVe3MnLqNnNUipJkYjmNGS8hkGNmNjvnrNnf/vXc+7vfn/P830+z71XyTkmjOihxJorv1YyQMl0tWJ3Tj8lK9Qa4yvPKSndcyBo6RNKzgisXjZhvdVtU4OslZKgiG8+cX5BiX9v87KPFJTohudefa+iZONZvdMCNSXfbTuXqvOektbUGn4b8i8LYs94g7xfxxdkBGJ/y9O6BZHdlGhzA6ZMG6QkYMHva6qGKPEpH2z6Anq/2MJoC+im53ravEWssm0pcXtFicJwIim8gRL97Euieag//4CtZjv0k5sNEy9iP4Jr/OhuGyVZxhfklfB1wdxma0wTJbJWP6PljZRY1KaF7oT+GuvQgWbkbfHLZfWh73O1K7VtbyiZ18zzScB6YYEeVw/7z7OeRiU3o56fLCkW/Qfz8vS8nlFyNnbi+d1eSjKcVC3F0KWOc3NmvaUkffaGAh7q2p/Iik+C3t1+U0Q96nd75pjEQl/qWdyoRH4vt327P6Bf5b/8R7ffiOvopCTOii+M6qDEpDqveAnyGR62rIvWk5K83cnrK8YpMavWv1SmocRy2czFAqzLnvBc2R8Y/gXz3eVczMfJMeBnkYLh39UVunC0nZKPJPkjye0Mf43TcQ871JvZYDbiq2L4qwP2P5NDt2tcE5qC7x63r5bqwbe9bJNKO0bJocvfzxh4R8lAp4jTjWjidv7Ve10pSdqQUdsDP3MtgzntmOvJAlu2l5aSObITg5Jxhv+KL/fyk1E3It0jMbuD4a/s3j52DJw+/vFFpyPiLTPv6nb8z7lz5OaTyVIybhDSoDGQ/se/Wfg49BC4tfRI5txDNCoJ2ccDV8FFDr9kghIbm+mlVVqG/7YJUX1CFyV/LbxbNBs++tebeLrpSMn+XZ9GliE+aKyb5gy9geeULjXOU0zwH68fvcZ/PcUxneBVmGhnXQ2/kgGluwXqtd1JS/gTeSTBcV4Hcd69t+bHKf4599LCSB7Oxc7b90a9we/UnviqaMR59z3UtvAhX/dZkCs4hX7LcbFCpNXeafcx10pzX52bWNsNLhLIEC9FJXiHj1CSIqrOPA4/Rtlp/v6IO1yLXI1Qd/Uk8lMR/D3I2Sx+hb6k/lcnK5G/YiAsbhLqefelV2ZijoftnI5+1UeJi9b13hD8+TytfNyLeaXFOz9qxPwmXW8yPAG+Z0M2Oo7pS8loirHCHfMayDCQ8PF/v1+3KR/5G88/5BLcY66FPy8F+/WLZ/lWgDNnsOVyLnx2s1x8h6DPEt4yd0Z9Vcj9ucOY65KwbLY5zo1orG65Cn3Vblv5axT07/RbDbvwvizfvNROUEPJqhRWOAv3jc8+ciURfNeGnhSF9DL89+ru9XBFfceVrP3Kfob/3MDVAp96SsTW3HIHvAuPa+xMojGnwNNvmnRxbktSg4os+//HX2z1SxXuseSDLFC/Bb5H4vJN8W7ctlQNR2Gdf26RuyPei5klqetycZ/OCF1cEvH//DLzz8t7Gf4P2ZF98mHUadcqzEYY/uLysKVhOIdOjZq3L9UM/7TiDpff4K9TPKbRQ/5M+SmhD+a59oejBwnetS1TZ6zaAV/pw2euJUGnb+mQrYM81nlHM+kgw1/MVdXHQOcgXuAgfIn7ObuCXamkpIblcJ2PeqamyUP2aoZ/4ZpbXVPQR1tvR7oH+lwzdXHSDfD5GzVgRV8=
+</DataArray>
+</CellData>
+</Piece>
+</UnstructuredGrid>
+</VTKFile>

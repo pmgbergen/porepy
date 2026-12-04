@@ -12,6 +12,7 @@ The following is covered:
 """
 
 import json
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -29,8 +30,23 @@ from porepy.viz.data_saving_model_mixin import (
 )
 
 
+@pytest.fixture
+def data_folder(request):
+    """Fixture with cleanup of the file. Making the file name unique for each test to
+    facilitate runing in parallel without collisions.
+
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = Path(tmpdir) / str(request.node.nodeid)
+        yield path
+
+
 class DataSavingModelMixinModel(SquareDomainOrthogonalFractures, MomentumBalance):
     """Model for testing data saving."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.exported_times = []
 
     def write_pvd_and_vtu(self) -> None:
         """Logger for the times that are exported.
@@ -72,15 +88,18 @@ def test_export_chosen_times(times_to_export):
     }
 
     model = DataSavingModelMixinModel(model_params)
-    model.exported_times = []
-    pp.run_time_dependent_model(model)
+    pp.ModelRunner(model).run()
 
     # The actual test of exported times based on the log stored in model.exported_times:
     if times_to_export is None:
         times_to_export = np.linspace(0.0, tf, time_steps + 1)
-        assert np.allclose(model.exported_times, times_to_export)
+        np.testing.assert_allclose(
+            model.exported_times, times_to_export, equal_nan=False
+        )
     else:
-        assert np.allclose(model.exported_times, np.sort(times_to_export))
+        np.testing.assert_allclose(
+            model.exported_times, np.sort(times_to_export), equal_nan=False
+        )
 
 
 @pytest.mark.parametrize(
@@ -93,7 +112,9 @@ def test_export_chosen_times(times_to_export):
         ([0.0, 0.1, 0.2], [0.0, 0.1, 0.2]),
     ],
 )
-def test_exported_times_consistency_with_files(times_to_export, expected_times):
+def test_exported_times_consistency_with_files(
+    times_to_export, expected_times, data_folder
+):
     """Verify consistency between exported times and visualization files.
 
     The test ensures that:
@@ -101,7 +122,6 @@ def test_exported_times_consistency_with_files(times_to_export, expected_times):
         * Exported times align with the timesteps in the `data.pvd` file.
         * The correct number of visualization files are generated.
     """
-    folder_name = "viz_test_data_saving"
     time_steps = 10
     tf = 0.25
     dt = tf / time_steps
@@ -115,26 +135,30 @@ def test_exported_times_consistency_with_files(times_to_export, expected_times):
     params = {
         "time_manager": time_manager,
         "times_to_export": times_to_export,
-        "folder_name": folder_name,
+        "folder_name": data_folder,
     }
 
     model = pp.SinglePhaseFlow(params)
-    pp.run_time_dependent_model(model)
+    pp.ModelRunner(model).run()
 
     # Read times.json to get time data.
-    times_file = Path(folder_name) / "times.json"
+    times_file = data_folder / "times.json"
     with open(times_file, "r") as f:
         times_data = json.load(f)
 
     # Compare exported times with the times in times.json.
-    assert np.allclose(model.time_manager.exported_times, times_data["time"])
+    np.testing.assert_allclose(
+        model.time_manager.exported_times, times_data["time"], equal_nan=False
+    )
 
     # Compare exported times with the expected times.
-    assert np.allclose(model.time_manager.exported_times, expected_times)
+    np.testing.assert_allclose(
+        model.time_manager.exported_times, expected_times, equal_nan=False
+    )
 
     # Check that the correct number of files are exported.
     # Parse the PVD file.
-    pvd_file = Path(folder_name) / "data.pvd"
+    pvd_file = data_folder / "data.pvd"
     tree = ET.parse(pvd_file)
     root = tree.getroot()
 
@@ -145,7 +169,7 @@ def test_exported_times_consistency_with_files(times_to_export, expected_times):
         timesteps.add(float(timestep))
 
     # Compare unique timesteps with times.json.
-    assert np.allclose(sorted(timesteps), times_data["time"])
+    np.testing.assert_allclose(sorted(timesteps), times_data["time"], equal_nan=False)
 
 
 @pytest.mark.parametrize(
@@ -211,7 +235,7 @@ class TestComputeSlipTendency:
             ]
         )
 
-        assert np.allclose(result, expected)
+        np.testing.assert_allclose(result, expected, equal_nan=False)
 
     def test_zero_normal_traction_gives_nan(self):
         """Test that zero normal traction results in NaN slip tendency."""
@@ -243,7 +267,7 @@ class TestComputeSlipTendency:
             ]
         )
 
-        assert np.allclose(result, expected)
+        np.testing.assert_allclose(result, expected, equal_nan=False)
 
     def test_no_input_modification(self):
         """Test that input arrays are not modified."""
@@ -299,7 +323,7 @@ class TestComputeSlipTendency:
         )
 
         expected = -np.array([1.0, 2.0, 3.0]) / (-np.array([2.0, 4.0, 6.0]) * 0.5)
-        assert np.allclose(result, expected)
+        np.testing.assert_allclose(result, expected, equal_nan=False)
 
     def test_custom_tolerance(self):
         """Test that custom tolerance parameter works correctly."""

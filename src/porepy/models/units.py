@@ -6,17 +6,16 @@ This is part of a system for setting the units of measurement of a problem.
 
 from __future__ import annotations
 
-from typing import Optional, TypeVar
+from typing import TYPE_CHECKING, Optional, TypeVar
 
 import numpy as np
 
 import porepy as pp
 
-number = pp.number
-
-
-NumericalType = TypeVar("NumericalType", pp.number, np.ndarray)
-"""Numerical type variable, either a number (int, float) or a numpy array."""
+if TYPE_CHECKING:
+    number = pp.number
+    NumericalType = TypeVar("NumericalType", pp.number, np.ndarray)
+    """Numerical type variable, either a number (int, float) or a numpy array."""
 
 
 class Units:
@@ -36,7 +35,7 @@ class Units:
     Parameters:
         **kwargs: Dictionary of units. The keys are the name of the unit, and the
             values are the scaling factor. For example, if the user wants to specify
-            length in kilometers, time in hours and substance amount in millimolar,
+            length in kilometers, weight in grams and substance amount in millimolar,
             the dictionary should be
 
             .. code-block:: Python
@@ -146,7 +145,7 @@ class Units:
         Parameters:
             value: Value to be converted. Either a number (int, float) or a numpy array.
             units: Units of ``value`` defined as a string in the form of
-                ``unit1 * unit2 * unit3^-1``, e.g., ``"Pa*m^3/kg"``.
+                ``unit1 * unit2 * unit3^-1``, e.g., ``"Pa*m^3*kg^-1"``.
 
                 Valid units are the attributes and properties of the :attr:`units`
                 defined at instantiation.

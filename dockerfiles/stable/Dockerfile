@@ -19,16 +19,24 @@
 # Use the base PorePy image; most of the heavy lifting is done from there.
 FROM porepy/base
 
+# Branch to check out. Defaults to main. Can be overridden at build time, e.g.,
+# to build from a PR branch using --build-arg POREPY_BRANCH=<branch_name>.
+ARG POREPY_BRANCH=main
+
 ## Download PorePy from github
 # Make sure we are in the home directory
 WORKDIR ${POREPY_HOME}
-# Make sure we're on the main branch
-RUN git checkout main && git pull
+# Check out the specified branch (default: main)
+RUN git fetch && git checkout ${POREPY_BRANCH} && git pull
 
 # Run tests to check that everything works.
 # NOTE: When run as a GH action (presumably after a PR to the develop branch
 # was accepted, e.g., when the tests have already been run on GH), this should
 # only fail if the docker image itself is flawed.
+# Run on a single thread to make results (e.g., from the pypardiso solver)
+# deterministic. The variables are set for this command only, so that the image itself
+# is not restricted to a single thread.
 WORKDIR ${POREPY_HOME}/tests
-RUN pytest
+RUN OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 \
+    pytest
 WORKDIR ${POREPY_HOME}
