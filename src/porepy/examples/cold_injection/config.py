@@ -13,7 +13,7 @@ import numpy as np
 
 import porepy as pp
 from porepy.applications.material_values.solid_values import basalt
-from porepy.numerics.nonlinear.convergence_check import (
+from porepy.numerics.solvers.convergence_check import (
     ConvergenceInfo,
     ConvergenceStatus,
 )

@@ -16,7 +16,7 @@ import numpy as np
 import scipy.sparse as sps
 
 import porepy as pp
-from porepy.fracs.wells_3d import _add_interface
+from porepy.models.geometry import _add_interface
 
 from .config import ModelConfig
 

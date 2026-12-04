@@ -754,6 +754,16 @@ class SolutionStrategy(pp.PorePyModel):
         logger.debug(f"Assembled linear system in {t_1 - t_0:.2e} seconds.")
         return linear_system
 
+    # TODO(pp_solvers): After merging develop, NewtonSolver no longer calls
+    # ``model.solve_linear_system``; the linear solver is a separate object passed as
+    # ``pp.NewtonSolver(linear_solver=...)``. The pp_solvers mixin
+    # (``pp_solvers/solver_mixin.py::solve_linear_system``) overrides this method and
+    # reads ``model.params["linear_solver"]``, so it is now bypassed and all runs with
+    # ``LinearSolverParams`` silently fall back to the default direct solver (a
+    # FutureWarning is emitted in ``__init__``). pp_solvers needs an adapter that
+    # subclasses ``pp.solvers.LinearSolverBase`` (``initialize_with_model`` +
+    # ``solve_linear_system(linear_system)``) and wraps its existing
+    # ``_solve_linear_system``.
     def solve_linear_system(self) -> Never:
         raise AttributeError(
             "Linear solver was moved outside the PorePy model. If you override this "

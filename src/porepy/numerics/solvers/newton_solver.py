@@ -490,16 +490,68 @@ class NewtonSolver(NonlinearSolverBase):
                 )
                 linear_solver_statuses.append(linear_solver_status)
 
-                # Finalize nonlinear iteration and determine status.
-                convergence_status, divergence_status = self.after_nonlinear_iteration(
-                    model, nonlinear_increment
+                # A failed linear solve or a non-finite increment means that the
+                # iteration is unusable. Stop right away and do not pass the increment
+                # to the model, so that no garbage is written into the iterate state.
+                iteration_failure = self._check_iteration_failure(
+                    linear_solver_status, nonlinear_increment
                 )
+                if iteration_failure is not None:
+                    convergence_status, divergence_status = iteration_failure
+                else:
+                    # Finalize nonlinear iteration and determine status.
+                    convergence_status, divergence_status = (
+                        self.after_nonlinear_iteration(model, nonlinear_increment)
+                    )
 
                 # Exit the Newton loop.
                 if convergence_status.is_converged() or divergence_status.is_failed():
                     break
 
         return convergence_status, divergence_status, linear_solver_statuses
+
+    def _check_iteration_failure(
+        self,
+        linear_solver_status: LinearSolverStatus,
+        nonlinear_increment: np.ndarray,
+    ) -> Optional[tuple[ConvergenceStatusCollection, ConvergenceStatusCollection]]:
+        """Check if the outcome of the linear solve makes the iteration unusable.
+
+        This is the case if the linear solver reports a failure, or if the increment
+        contains non-finite values (NaN or Inf), e.g., from a diverged iterative solver
+        or a singular matrix.
+
+        Parameters:
+            linear_solver_status: Status returned by the linear solver.
+            nonlinear_increment: Increment returned by the linear solver.
+
+        Returns:
+            None if the iteration is usable. Otherwise, the convergence and divergence
+            status collections, following the convention of the divergence criteria:
+            not converged (still iterating) and failed.
+
+        """
+        # TODO(pp_solvers): This check only fires if the linear solver returns a
+        # ``LinearSolverStatusFailure``. The old pp_solvers mixin signalled PETSc
+        # failures by setting ``model._linear_solve_failed`` and
+        # ``model._linear_solve_failure_reason``, which NewtonSolver no longer reads.
+        # The pp_solvers ``LinearSolverBase`` adapter must map a failed KSP solve
+        # (negative converged reason) to ``LinearSolverStatusFailure(reason=...)``;
+        # otherwise a failed iterative solve is not detected here.
+        if linear_solver_status.is_failure():
+            reason = getattr(linear_solver_status, "reason", "unknown")
+            logger.warning(
+                f"Nonlinear iteration {self.iteration_index} failed because the linear "
+                f"solver failed: {reason}."
+            )
+            return _failed_iteration_status("linear_solver_failure")
+        if not np.all(np.isfinite(nonlinear_increment)):
+            logger.warning(
+                f"Nonlinear iteration {self.iteration_index} failed because the "
+                "nonlinear increment contains non-finite values."
+            )
+            return _failed_iteration_status("nonfinite_increment")
+        return None
 
     def after_nonlinear_loop(self) -> None:
         """Finalize the nonlinear loop."""
@@ -716,6 +768,16 @@ class NewtonSolver(NonlinearSolverBase):
             # Convergence-related information.
             model.nonlinear_solver_statistics.log_convergence_status(convergence_status)
             model.nonlinear_solver_statistics.log_convergence_info(convergence_info)
+
+
+def _failed_iteration_status(
+    name: str,
+) -> tuple[ConvergenceStatusCollection, ConvergenceStatusCollection]:
+    """Statuses for an unusable nonlinear iteration: not converged, and failed."""
+    return (
+        ConvergenceStatusCollection({name: ConvergenceStatus.CONTINUE_ITERATING}),
+        ConvergenceStatusCollection({name: ConvergenceStatus.FAILED}),
+    )
 
 
 def _summarize_solver_status(

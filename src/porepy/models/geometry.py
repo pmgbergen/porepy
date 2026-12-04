@@ -16,10 +16,42 @@ from porepy.applications.md_grids.domains import nd_cube_domain
 from porepy.fracs.fracture_network_3d import FractureNetwork3d
 from dataclasses import dataclass,field
 import math
-from porepy.fracs.wells_3d import _add_interface
 from porepy.utils.grid_utils import compute_circumcenters
 
 logger = logging.getLogger(__name__)
+
+
+def _add_interface(
+    dim: int,
+    sd_primary: pp.Grid,
+    sd_secondary: pp.Grid,
+    mdg: pp.MixedDimensionalGrid,
+    primary_secondary_map: sps.coo_matrix,
+) -> None:
+    """Add an interface between two subdomains to the mixed-dimensional grid.
+
+    Copied from the private helper ``porepy.fracs.wells_3d._add_interface``, which was
+    removed upstream. It is kept here since the point-well geometry builds well
+    interfaces with a non-standard codimension (e.g. 3D-0D).
+
+    Both grids should already be present in the mixed-dimensional grid.
+
+    Parameters:
+        dim: Dimension of the interface grid.
+        sd_primary: Primary subdomain grid (the higher-dimensional one).
+        sd_secondary: Secondary subdomain grid (e.g., a well point).
+        mdg: MixedDimensionalGrid to which the interface will be added.
+        primary_secondary_map: Map between cells of the secondary grid and cells
+            (codim=2 or higher) or faces (codim=1) of the primary grid.
+
+    """
+    codim = sd_primary.dim - sd_secondary.dim
+    subdomain_pair = (sd_primary, sd_secondary)
+    side_g = {pp.grids.mortar_grid.MortarSides.LEFT_SIDE: sd_secondary.copy()}
+    mg = pp.MortarGrid(dim, side_g, primary_secondary_map, codim=codim)
+    mg._primary_to_mortar_int = primary_secondary_map
+    mg.compute_geometry()
+    mdg.add_interface(mg, subdomain_pair, primary_secondary_map)
 
 
 class ModelGeometry(pp.PorePyModel):

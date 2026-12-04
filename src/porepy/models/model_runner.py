@@ -12,6 +12,7 @@ import porepy as pp
 from porepy.models.solution_strategy import SolutionStrategy
 from porepy.time_stepper.scheduler import assemble_default_time_scheduler
 from porepy.time_stepper.time_step_status import (
+    TimeStepperStatus,
     TimeStepperStatusFailure,
     TimeStepperStatusSuccess,
 )
@@ -347,15 +348,54 @@ class ModelRunner:
     def _run_time_dependent(self) -> ModelRunnerStatus:
         """Run a time-dependent model with trial-based time stepping."""
 
+        # Optional performance logger, attached to the model by the user.
+        performance_logger = getattr(self.model, "performance_logger", None)
+
         with logging_redirect_tqdm([logging.root]):
             while not self.model.time_manager.final_time_reached():
                 # Update the progressbar before the time step.
                 self.time_progressbar.set_postfix_str(self._progressbar_postfix())
 
-                # Perform the time step.
-                time_step_status = self.time_stepper.perform_time_step(
-                    self.model, self.solver
-                )
+                # Perform the time step. If the model carries a performance logger,
+                # time the whole step (including retries) and log its outcome.
+                time_manager = self.model.time_manager
+                time_step_index = time_manager.time_index
+                time = time_manager.time
+                dt = time_manager.dt
+
+                if performance_logger is not None:
+                    with performance_logger.timer(
+                        "time_step_total",
+                        time_step_index=time_step_index,
+                        time=time,
+                        dt=dt,
+                    ):
+                        time_step_status = self.time_stepper.perform_time_step(
+                            self.model, self.solver
+                        )
+                    num_attempts = len(time_step_status.attempts)
+                    performance_logger.log(
+                        "time_step_status",
+                        time_step_index=time_step_index,
+                        time=time,
+                        dt=dt,
+                        successful=time_step_status.is_success(),
+                        # At least one attempt of this time step did not converge.
+                        failed=num_attempts > int(time_step_status.is_success()),
+                        # The time stepper gave up on this time step.
+                        stopped=time_step_status.is_failure(),
+                        num_attempts=num_attempts,
+                    )
+                    self._log_nonlinear_solves(
+                        performance_logger,
+                        time_step_status,
+                        time_step_index=time_step_index,
+                        time=time,
+                    )
+                else:
+                    time_step_status = self.time_stepper.perform_time_step(
+                        self.model, self.solver
+                    )
 
                 # Update the progressbar after the time step.
                 if isinstance(time_step_status, TimeStepperStatusSuccess):
@@ -376,6 +416,53 @@ class ModelRunner:
             if self.model.time_manager.final_time_reached():
                 return ModelRunnerStatusSuccess()
             return ModelRunnerStatusFailure("Final time was not reached.")
+
+    @staticmethod
+    def _log_nonlinear_solves(
+        performance_logger,
+        time_step_status: TimeStepperStatus,
+        time_step_index: int,
+        time: float,
+    ) -> None:
+        """Log nonlinear iteration data of all attempts of a time step.
+
+        The linear solve wall times are taken from the linear solver statuses collected
+        by the nonlinear solver, so the solvers themselves need no instrumentation.
+        Failed linear solves carry no timing and are skipped.
+
+        Rows written:
+            - ``solve_linear_system``: one per nonlinear iteration (all attempts), with
+              the wall time of the linear solve.
+            - ``nonlinear_convergence``: one for the accepted attempt, with the number
+              of nonlinear iterations.
+
+        """
+        attempts = time_step_status.attempts
+        for attempt in attempts:
+            nonlinear_status = attempt.nonlinear_solve_status
+            linear_statuses = getattr(nonlinear_status, "linear_solver_statuses", [])
+            for iteration, linear_status in enumerate(linear_statuses, start=1):
+                solve_time = getattr(linear_status, "solve_time", None)
+                if solve_time is None:
+                    continue
+                performance_logger.log(
+                    "solve_linear_system",
+                    time_step_index=time_step_index,
+                    time=time,
+                    dt=attempt.dt,
+                    nonlinear_iteration=iteration,
+                    wall_time_s=solve_time,
+                )
+
+        if time_step_status.is_success() and len(attempts) > 0:
+            accepted = attempts[-1]
+            performance_logger.log(
+                "nonlinear_convergence",
+                time_step_index=time_step_index,
+                time=time,
+                dt=accepted.dt,
+                nonlinear_iterations=accepted.nonlinear_solve_status.number_of_iterations(),
+            )
 
     def _progressbar_postfix(self) -> str:
         """Formats a progressbar postfix string with dt."""

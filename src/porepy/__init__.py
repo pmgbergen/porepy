@@ -275,7 +275,7 @@ from porepy.models.metric import (
 )
 
 # Divergence criteria
-from porepy.numerics.nonlinear.convergence_check import (
+from porepy.numerics.solvers.convergence_check import (
     MaxIterationsCriterion,
     IncrementBasedNanCriterion,
     ResidualBasedNanCriterion,
@@ -288,7 +288,7 @@ from porepy.numerics.nonlinear.convergence_check import (
 )
 
 # Convergence criteria
-from porepy.numerics.nonlinear.convergence_check import (
+from porepy.numerics.solvers.convergence_check import (
     IncrementBasedAbsoluteCriterion,
     IncrementBasedRelativeCriterion,
     IncrementBasedCombinedCriterion,

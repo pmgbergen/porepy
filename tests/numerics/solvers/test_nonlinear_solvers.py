@@ -245,6 +245,33 @@ class MockLinearSolver(pp.solvers.LinearSolverBase):
         return increment, pp.solvers.LinearSolverStatusSuccess(solve_time=0)
 
 
+class FailingMockLinearSolver(MockLinearSolver):
+    """Mock linear solver which reports a failed solve on a chosen (1-based) call."""
+
+    def __init__(self, nonlinear_increment_history: np.ndarray, fail_on_call: int):
+        super().__init__(nonlinear_increment_history)
+        self.fail_on_call = fail_on_call
+
+    def solve_linear_system(
+        self, linear_system: pp.solvers.LinearSystem
+    ) -> tuple[np.ndarray, pp.solvers.LinearSolverStatus]:
+        increment, status = super().solve_linear_system(linear_system)
+        if self.iteration_counter + 1 == self.fail_on_call:
+            status = pp.solvers.LinearSolverStatusFailure(reason="mock failure")
+        return increment, status
+
+
+class CountingMockModel(MockModel):
+    """Mock model counting the calls of ``after_nonlinear_iteration``."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.after_nonlinear_iteration_calls = 0
+
+    def after_nonlinear_iteration(self, nonlinear_increment, updated_variables=None):
+        self.after_nonlinear_iteration_calls += 1
+
+
 # ! ---- Unit tests ---- ! #
 
 
@@ -900,16 +927,13 @@ def test_linear_nonlinear_model(is_nonlinear: bool):
     assert len(status.linear_solver_statuses) == expected_num_iterations
 
 
-@pytest.mark.xfail(
-    reason="This reproduces a bug https://github.com/pmgbergen/porepy/issues/1713.",
-    strict=True,
-)
 def test_linear_solver_fails():
     """Creates a linear problem and a solver for it. The solver returns nans after the
     first iteration. The solver must return failure status.
 
-    This test is marked as failing. If you are working on this issue, you should make
-    this test passing and remove the "xfail" decorator.
+    History note: This used to reproduce a bug
+    https://github.com/pmgbergen/porepy/issues/1713 (marked as xfail). A non-finite
+    increment now fails the nonlinear iteration immediately.
 
     """
     model = MockModel(
@@ -923,6 +947,27 @@ def test_linear_solver_fails():
     )
     status = solver.solve(model)
     assert status.is_failed(), "Must return failure, but returns success instead."
+
+
+def test_failed_linear_solve_fails_nonlinear_loop_immediately():
+    """A failed linear solve must stop the nonlinear loop at once, and the (unusable)
+    increment must not be passed on to the model.
+
+    """
+    model = CountingMockModel(residual_history=[1.0, 1.0, 1.0])
+    solver = pp.solvers.NewtonSolver(
+        is_nonlinear_problem=True,
+        params=None,
+        linear_solver=FailingMockLinearSolver([2.0, 2.0, 2.0], fail_on_call=2),
+    )
+    status = solver.solve(model)
+
+    assert status.is_failed()
+    # The loop stops in the second iteration, where the linear solve failed.
+    assert len(status.linear_solver_statuses) == 2
+    assert status.linear_solver_statuses[1].is_failure()
+    # Only the first iteration was finalized by the model.
+    assert model.after_nonlinear_iteration_calls == 1
 
 
 class RaisingAfterIterationModel(MockModel):
