@@ -1321,6 +1321,6 @@ class TestMpsaReproduceKnownValues:
         ]["stress"]
 
         # Compare computed and known values.
-        # Relative tolerance dictated by precision of known values.
-        np.testing.assert_allclose(u, known_u, rtol=1e-5)
-        np.testing.assert_allclose(flux, known_flux, rtol=1e-5)
+        # Absolute tolerance dictated by precision of known values.
+        np.testing.assert_allclose(u, known_u, atol=1e-8)
+        np.testing.assert_allclose(flux, known_flux, atol=1e-8)
