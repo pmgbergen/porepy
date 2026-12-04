@@ -153,18 +153,18 @@ def test_translation(g: pp.Grid):
     stress = matrices["stress"] @ disp_cells + matrices[
         "bound_stress"
     ] @ bc_values.ravel("F")
-    assert np.allclose(stress, 0)
+    np.testing.assert_allclose(stress, 0, atol=1e-14)
 
     x = _solve(face_discretization, rhs_matrix, div, accum, bound_vec)
 
     # Check that the displacement is as expected.
-    assert np.allclose(x[: g.dim * g.num_cells : g.dim], disp[0])
-    assert np.allclose(x[1 : g.dim * g.num_cells : g.dim], disp[1])
+    np.testing.assert_allclose(x[: g.dim * g.num_cells : g.dim], disp[0])
+    np.testing.assert_allclose(x[1 : g.dim * g.num_cells : g.dim], disp[1])
     if g.dim == 3:
-        assert np.allclose(x[2 : g.dim * g.num_cells : g.dim], disp[2])
+        np.testing.assert_allclose(x[2 : g.dim * g.num_cells : g.dim], disp[2])
 
     # Both the rotation and the total pressure should be zero.
-    assert np.allclose(x[g.dim * g.num_cells :], 0)
+    np.testing.assert_allclose(x[g.dim * g.num_cells :], 0, atol=1e-14)
 
 
 @pytest.mark.parametrize("g", [pp.CartGrid([2, 2]), pp.CartGrid([2, 2, 2])])
@@ -230,7 +230,7 @@ def test_robin_neumann_dirichlet_consistency(g: pp.Grid):
         face_discretization_high, rhs_matrix_high, div, accum, bc_values
     )
     # The displacement should be close to the Dirichlet value.
-    assert np.allclose(x_rob_high, x_dir, rtol=1e-12)
+    np.testing.assert_allclose(x_rob_high, x_dir, rtol=1e-12)
 
     d[pp.PARAMETERS][KEYWORD]["bc"] = bc_neu
     matrices_neu = deepcopy(_discretize_get_matrices(g, d))
@@ -252,7 +252,7 @@ def test_robin_neumann_dirichlet_consistency(g: pp.Grid):
     x_rob_low = _solve(face_discretization, rhs_matrix, div, accum, bc_values)
 
     # The displacement should be close to the Neumann value.
-    assert np.allclose(x_rob_low, x_neu, rtol=1e-12)
+    np.testing.assert_allclose(x_rob_low, x_neu, rtol=1e-12)
 
 
 @pytest.mark.parametrize("neu_bcs", [False, True])
@@ -328,12 +328,14 @@ def test_3d_linear_displacement(neu_bcs: bool):
     # solution. For the scheme to be exact, the residual should be zero.
     generalized_flux_ex = face_discretization @ sol_ex + rhs_matrix @ bound_values
     resid_ex = div @ generalized_flux_ex - accum @ sol_ex
-    assert np.allclose(resid_ex, 0)
+    np.testing.assert_allclose(resid_ex, 0, atol=1e-14)
 
     # Also compare the actual computed solutions.
-    assert np.allclose(x[: g.dim * g.num_cells], u_ex)
-    assert np.allclose(x[g.dim * g.num_cells : 2 * g.dim * g.num_cells], r_ex)
-    assert np.allclose(x[2 * g.dim * g.num_cells :], p_ex)
+    np.testing.assert_allclose(x[: g.dim * g.num_cells], u_ex, atol=1e-14)
+    np.testing.assert_allclose(
+        x[g.dim * g.num_cells : 2 * g.dim * g.num_cells], r_ex, atol=1e-14
+    )
+    np.testing.assert_allclose(x[2 * g.dim * g.num_cells :], p_ex, atol=1e-14)
 
 
 #### Below are utility methods for testing
@@ -691,7 +693,7 @@ class TestTpsaTailoredGrid:
                 target_rows = target_faces_vector
             else:
                 target_rows = target_faces_scalar
-            assert np.allclose(computed[target_rows], known)
+            np.testing.assert_allclose(computed[target_rows], known)
 
     def test_discretization_interior_cells(self):
         """Construct a tpsa discretization on a grid consisting of two cells, compare
