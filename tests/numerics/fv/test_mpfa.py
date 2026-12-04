@@ -245,9 +245,10 @@ class TestMpfaReproduceKnownValues:
             key
         ]["flux"]
 
-        # Compare computed and known values
-        assert np.allclose(u, known_u)
-        assert np.allclose(flux, known_flux)
+        # Compare computed and known values.
+        # Absolute tolerance dictated by precision of known values.
+        np.testing.assert_allclose(u, known_u, atol=1e-8)
+        np.testing.assert_allclose(flux, known_flux, atol=1e-8)
 
 
 """ Test of expected convergence rates on 2d tilted grids."""
@@ -575,7 +576,7 @@ def test_partial_discretization_specified_nodes(
         # For partial update, only the active faces should be nonzero. Force these to
         # zero and check that the rest is zero.
         pp.matrix_operations.zero_rows(partial, active_faces)
-        assert np.allclose(partial.data, 0)
+        np.testing.assert_allclose(partial.data, 0)
 
 
 def test_partial_discretization_one_cell_at_a_time():
@@ -715,8 +716,8 @@ def test_hydrostatic_pressure_1d():
     q = flux * p + bound_flux * p_bound + flux_g
     p_ex = an_sol.p_f(xc[0])
     q_ex = np.zeros(g.num_faces)
-    assert np.allclose(p, p_ex)
-    assert np.allclose(q, q_ex)
+    np.testing.assert_allclose(p, p_ex)
+    np.testing.assert_allclose(q, q_ex, atol=1e-13)
 
 
 @pytest.mark.parametrize("grid_class", [pp.CartGrid, pp.StructuredTriangleGrid])
@@ -843,7 +844,7 @@ class TestMpfaBoundaryPressure(xpfa_tests.XpfaBoundaryPressureTests):
         p = self.pressure(g, data)
 
         bound_p = self.boundary_pressure(p, bc_val, data)
-        assert np.allclose(bound_p[bf], -g.face_centers[0, bf])
+        np.testing.assert_allclose(bound_p[bf], -g.face_centers[0, bf], atol=1e-14)
 
     def test_structured_simplex_linear_flow(self):
         g = self.simplex_grid()
@@ -866,7 +867,7 @@ class TestMpfaBoundaryPressure(xpfa_tests.XpfaBoundaryPressureTests):
         p = self.pressure(g, data)
 
         bound_p = self.boundary_pressure(p, bc_val, data)
-        assert np.allclose(bound_p[bf], g.face_centers[0, bf])
+        np.testing.assert_allclose(bound_p[bf], g.face_centers[0, bf], atol=1e-14)
 
 
 class TestMpfaPressureReconstructionMatrices:
@@ -1191,8 +1192,8 @@ class TestRobinBoundaryCondition:
         u_ex = np.array(u_ex).ravel("F")
         p_ex = g.cell_centers[1]
 
-        assert np.allclose(p, p_ex)
-        assert np.allclose(flux * p + bound_flux * u_bound, u_ex)
+        np.testing.assert_allclose(p, p_ex)
+        np.testing.assert_allclose(flux * p + bound_flux * u_bound, u_ex, atol=1e-14)
 
     def solve_robin(
         self, g, k, bnd, robin_weight, p_bound, rob_bound, dir_ind, rob_ind, p_ex, u_ex
@@ -1215,8 +1216,8 @@ class TestRobinBoundaryCondition:
         b = -div * bound_flux * u_bound
 
         p = np.linalg.solve(a.toarray(), b)
-        assert np.allclose(p, p_ex)
-        assert np.allclose(flux * p + bound_flux * u_bound, u_ex)
+        np.testing.assert_allclose(p, p_ex)
+        np.testing.assert_allclose(flux * p + bound_flux * u_bound, u_ex, atol=1e-14)
 
     def _grid_and_perm(self, nx, ny):
         g = pp.CartGrid([nx, ny], physdims=[1, 1])
