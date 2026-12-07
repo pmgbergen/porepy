@@ -220,7 +220,8 @@ class Tpfa(pp.FVElliptic):
 
         # Create flux matrix
         flux = sps.coo_matrix(
-            (t[fi_periodic] * sgn_periodic, (fi_periodic, ci_periodic))
+            (t[fi_periodic] * sgn_periodic, (fi_periodic, ci_periodic)),
+            (sd.num_faces, sd.num_cells),
         ).tocsr()
 
         # Create boundary flux matrix
@@ -274,7 +275,8 @@ class Tpfa(pp.FVElliptic):
         rows = np.tile(fi_periodic, (vector_source_dim, 1)).ravel("F")
         cols = pp.array_operations.expand_indices_nd(ci_periodic, vector_source_dim)
 
-        vector_source = sps.coo_matrix((vals, (rows, cols))).tocsr()
+        shape = (sd.num_faces, sd.num_cells * vector_source_dim)
+        vector_source = sps.coo_matrix((vals, (rows, cols)), shape).tocsr()
 
         matrix_dictionary[self.vector_source_matrix_key] = vector_source
 
@@ -284,7 +286,8 @@ class Tpfa(pp.FVElliptic):
         vals = np.zeros((vector_source_dim, fi.size))
         vals[:, bnd.is_neu[fi]] = fc_cc[:vector_source_dim, bnd.is_neu[fi]]
         bound_pressure_vector_source = (
-            boundary_face_mask @ sps.coo_matrix((vals.ravel("F"), (rows, cols))).tocsr()
+            boundary_face_mask
+            @ sps.coo_matrix((vals.ravel("F"), (rows, cols)), shape).tocsr()
         )
         matrix_dictionary[self.bound_pressure_vector_source_matrix_key] = (
             bound_pressure_vector_source

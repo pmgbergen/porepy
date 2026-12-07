@@ -506,7 +506,8 @@ def subproblems(
     else:
         raise ValueError("Either max_memory or num_subproblems must be given")
 
-    if num_part == 1:
+    # num_part is 0 for a grid without cells (zero memory estimate).
+    if num_part <= 1:
         yield (
             sd,
             np.arange(sd.num_faces),

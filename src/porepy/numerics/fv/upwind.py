@@ -264,7 +264,7 @@ class Upwind(Discretization):
 
         # Shortcut for point grids.
         if sd.dim == 0:
-            matrix_dictionary[self.upwind_matrix_key] = sps.csr_matrix((0, 1))
+            matrix_dictionary[self.upwind_matrix_key] = sps.csr_matrix((0, sd.num_cells))
             matrix_dictionary[self.bound_transport_dir_matrix_key] = sps.csr_matrix(
                 (0, 0)
             )
