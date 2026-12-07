@@ -609,6 +609,8 @@ class NewtonSolver(NonlinearSolverBase):
         # Update model status (iterate) before checking convergence, so that the
         # convergence check uses the updated state. Also, after_nonlinear_convergence
         # may expect the converged solution to already be stored as an iterate.
+        message = "model.after_nonlinear_iteration failed"
+        failed = False
         try:
             model.after_nonlinear_iteration(
                 nonlinear_increment=nonlinear_increment,
@@ -624,8 +626,11 @@ class NewtonSolver(NonlinearSolverBase):
             # a result with an exception set").
             # If not intercepted here, these exceptions lead to a simulation crash
             # instead of retrying.
-            message = "model.after_nonlinear_iteration failed"
             logger.exception(message, stack_info=True)
+            failed = True
+        # In parallel, the error may occur on some processes only. All of them must
+        # fail the step together, or they run out of step and hang.
+        if model.mdg.comm.any(failed):
             # Return a failed convergence and divergence status to indicate that the
             # nonlinear solver has failed.
             failure = ConvergenceStatusCollection({message: ConvergenceStatus.FAILED})
