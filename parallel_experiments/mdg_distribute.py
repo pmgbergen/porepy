@@ -251,8 +251,9 @@ def partition_mdg(
             vweights=vweights.tolist(),
             eweights=contracted.data.astype(int).tolist(),
             recursive=recursive,
-            options=pymetis.Options(seed=seed, **({} if ufactor is None
-                                                  else {"ufactor": ufactor})),
+            options=pymetis.Options(
+                seed=seed, **({} if ufactor is None else {"ufactor": ufactor})
+            ),
         )
         membership = np.asarray(membership)
     owner = membership[super_vertex]
@@ -405,7 +406,13 @@ def slice_mdg(mdg, part: MdPartition, rank: int, n_layers: int = 1) -> dict:
 # ---------------------------------------------------------------------------------------
 # Local mdg (every rank)
 # ---------------------------------------------------------------------------------------
-GEOMETRY = ["cell_centers", "cell_volumes", "face_centers", "face_normals", "face_areas"]
+GEOMETRY = [
+    "cell_centers",
+    "cell_volumes",
+    "face_centers",
+    "face_normals",
+    "face_areas",
+]
 
 
 def build_local_mdg(payload: dict) -> pp.MixedDimensionalGrid:
@@ -483,7 +490,9 @@ def check_local_mdg(mdg: pp.MixedDimensionalGrid, payload: dict) -> dict:
         if sd.dim > 0:
             part_nodes = np.unique(sd.face_nodes.tocsc()[:, part].indices)
             cn = sd.cell_nodes().tocsc()
-            assert not np.any(cn[part_nodes][:, owned].toarray()), "owned cell at edge node"
+            assert not np.any(cn[part_nodes][:, owned].toarray()), (
+                "owned cell at edge node"
+            )
         for key in ["domain_boundary_faces", "fracture_faces", "tip_faces"]:
             assert not np.any(sd.tags[key] & part), f"partition face tagged {key}"
         # Sliced geometry agrees with recomputed geometry (normals up to sign, since
@@ -505,11 +514,17 @@ def check_local_mdg(mdg: pp.MixedDimensionalGrid, payload: dict) -> dict:
         c0, c1 = cf_r.indices[start], cf_r.indices[start + 1]
         n_cut = int(np.sum(owned[c0] != owned[c1]))
         stats["subdomains"].append(
-            dict(dim=sd.dim, cells=sd.num_cells, owned=int(owned.sum()),
-                 cut_faces=n_cut,
-                 faces=sd.num_faces, partition_faces=int(part.sum()),
-                 boundary_cells=mdg.subdomain_to_boundary_grid(sd).num_cells
-                 if sd.dim > 0 else 0)
+            dict(
+                dim=sd.dim,
+                cells=sd.num_cells,
+                owned=int(owned.sum()),
+                cut_faces=n_cut,
+                faces=sd.num_faces,
+                partition_faces=int(part.sum()),
+                boundary_cells=mdg.subdomain_to_boundary_grid(sd).num_cells
+                if sd.dim > 0
+                else 0,
+            )
         )
 
     for intf, p in zip(intfs, payload["interfaces"]):
@@ -530,8 +545,11 @@ def check_local_mdg(mdg: pp.MixedDimensionalGrid, payload: dict) -> dict:
         assert np.array_equal(intf.cell_owner, sd_p.cell_owner[pc])
         assert np.array_equal(intf.cell_owner, sd_s.cell_owner[to_s.indices])
         stats["interfaces"].append(
-            dict(dim=intf.dim, cells=intf.num_cells,
-                 owned=int((intf.cell_owner == rank).sum()))
+            dict(
+                dim=intf.dim,
+                cells=intf.num_cells,
+                owned=int((intf.cell_owner == rank).sum()),
+            )
         )
     return stats
 
@@ -565,25 +583,31 @@ def _chains(edges: list[tuple[int, int]]) -> list[list[int]]:
 
 def plot_data(mdg: pp.MixedDimensionalGrid, rank: int | None) -> dict:
     """Cell polygons of the 2D grid, 1D segments, 0D points, with owner ranks."""
-    data: dict = {"polys": [], "poly_owner": [], "segs": [], "seg_owner": [],
-                  "points": [], "point_owner": [], "partition_segs": [],
-                  "boundary_segs": []}
+    data: dict = {
+        "polys": [],
+        "poly_owner": [],
+        "segs": [],
+        "seg_owner": [],
+        "points": [],
+        "point_owner": [],
+        "partition_segs": [],
+        "boundary_segs": [],
+    }
     for sd in mdg.subdomains():
         own = getattr(sd, "cell_owner", None)
         if sd.dim == 2:
             fn, cf = sd.face_nodes.tocsc(), sd.cell_faces.tocsc()
             for c in range(sd.num_cells):
-                nodes = np.unique(np.concatenate(
-                    [fn[:, f].indices for f in cf[:, c].indices]))
+                nodes = np.unique(
+                    np.concatenate([fn[:, f].indices for f in cf[:, c].indices])
+                )
                 xy = sd.nodes[:2, nodes]
                 ang = np.arctan2(*(xy - xy.mean(axis=1, keepdims=True))[::-1])
                 data["polys"].append(xy[:, np.argsort(ang)].T)
             data["poly_owner"] += list(own)
             bf = np.flatnonzero(sd.tags["domain_boundary_faces"])
             edges = [tuple(fn[:, f].indices) for f in bf]
-            data["boundary_segs"] += [
-                sd.nodes[:2, chain].T for chain in _chains(edges)
-            ]
+            data["boundary_segs"] += [sd.nodes[:2, chain].T for chain in _chains(edges)]
             if "partition_faces" in sd.tags:
                 for f in np.flatnonzero(sd.tags["partition_faces"]):
                     data["partition_segs"].append(sd.nodes[:2, fn[:, f].indices].T)
@@ -591,8 +615,9 @@ def plot_data(mdg: pp.MixedDimensionalGrid, rank: int | None) -> dict:
             fn, cf = sd.face_nodes.tocsc(), sd.cell_faces.tocsc()
             for c in range(sd.num_cells):
                 fs = cf[:, c].indices
-                data["segs"].append(np.array(
-                    [sd.nodes[:2, fn[:, f].indices[0]] for f in fs]))
+                data["segs"].append(
+                    np.array([sd.nodes[:2, fn[:, f].indices[0]] for f in fs])
+                )
             data["seg_owner"] += list(own)
         else:
             data["points"] += list(sd.cell_centers[:2].T)
@@ -610,36 +635,68 @@ def plot(
     from matplotlib.collections import LineCollection, PolyCollection
     from matplotlib.colors import to_rgba
 
-    colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#6a4ce2", "#ec4647",
-              "#666666", "#9c9c9c"]
+    colors = [
+        "#257de0",
+        "#f47230",
+        "#00b894",
+        "#f2a600",
+        "#6a4ce2",
+        "#ec4647",
+        "#666666",
+        "#9c9c9c",
+    ]
     ncol = nparts + 1
     fig, axes = plt.subplots(1, ncol, figsize=(4.6 * ncol, 5.2))
     axes = np.atleast_1d(axes)
     for k, (ax, d) in enumerate(zip(axes, [global_data] + local_data)):
         rank = None if k == 0 else k - 1
+
         def face(o):
             return colors[o % len(colors)]
 
         def fill(o):
             return to_rgba(face(o), 0.55 if rank is None or o == rank else 0.15)
 
-        ax.add_collection(PolyCollection(
-            d["polys"], facecolor=[fill(o) for o in d["poly_owner"]],
-            edgecolor="#ffffff", lw=0.4))
-        ax.add_collection(LineCollection(
-            d["segs"], colors=[face(o) for o in d["seg_owner"]], lw=3.5))
+        ax.add_collection(
+            PolyCollection(
+                d["polys"],
+                facecolor=[fill(o) for o in d["poly_owner"]],
+                edgecolor="#ffffff",
+                lw=0.4,
+            )
+        )
+        ax.add_collection(
+            LineCollection(d["segs"], colors=[face(o) for o in d["seg_owner"]], lw=3.5)
+        )
         ax.add_collection(LineCollection(d["segs"], colors="#191919", lw=0.6))
         if d["points"]:
             pts = np.array(d["points"])
-            ax.scatter(pts[:, 0], pts[:, 1], s=60, marker="D", zorder=5,
-                       c=[face(o) for o in d["point_owner"]], edgecolors="#191919")
-        if d["boundary_segs"]:
-            ax.add_collection(LineCollection(d["boundary_segs"], colors="#191919",
-                                             lw=2.2, capstyle="butt",
-                                             joinstyle="miter"))
+            ax.scatter(
+                pts[:, 0],
+                pts[:, 1],
+                s=60,
+                marker="D",
+                zorder=5,
+                c=[face(o) for o in d["point_owner"]],
+                edgecolors="#191919",
+            )
+        # Every panel shows the full domain boundary, taken from the global mdg.
+        if global_data["boundary_segs"]:
+            ax.add_collection(
+                LineCollection(
+                    global_data["boundary_segs"],
+                    colors="#191919",
+                    lw=2.2,
+                    capstyle="butt",
+                    joinstyle="miter",
+                )
+            )
         if d["partition_segs"]:
-            ax.add_collection(LineCollection(d["partition_segs"], colors="#191919",
-                                             lw=1.6, linestyles="--"))
+            ax.add_collection(
+                LineCollection(
+                    d["partition_segs"], colors="#191919", lw=1.6, linestyles="--"
+                )
+            )
         ax.set_aspect("equal")
         ax.set_xlim(-0.02, 1.02)
         ax.set_ylim(-0.02, 1.02)
@@ -649,26 +706,36 @@ def plot(
             s.set_visible(False)
         # Counts over md-graph vertices: cells of all dimensions and mortar cells.
         if rank is None:
-            n_vert = sum(s["owned"] for st in stats
-                         for s in st["subdomains"] + st["interfaces"])
+            n_vert = sum(
+                s["owned"] for st in stats for s in st["subdomains"] + st["interfaces"]
+            )
             n_cut = sum(s["cut_faces"] for st in stats for s in st["subdomains"]) // 2
-            title = (f"Global mdg, {nparts} parts (colour = owner)\n"
-                     f"graph vertices: {n_vert}\n"
-                     f"cut faces (graph edges between ranks): {n_cut}")
+            title = (
+                f"Global mdg, {nparts} parts (colour = owner)\n"
+                f"DoFs: {n_vert}\n"
+                f"cut faces: {n_cut}"
+            )
         else:
             st = stats[rank]
             items = st["subdomains"] + st["interfaces"]
             n_own = sum(s["owned"] for s in items)
             n_ghost = sum(s["cells"] - s["owned"] for s in items)
             n_cut = sum(s["cut_faces"] for s in st["subdomains"])
-            title = (f"Local mdg of rank {rank}\n"
-                     f"owned graph vertices: {n_own}, ghost: {n_ghost}\n"
-                     f"cut faces (to other ranks): {n_cut}")
+            title = (
+                f"Local mdg of rank {rank}\n"
+                f"owned DoFs: {n_own}, ghost: {n_ghost}\n"
+                f"cut faces: {n_cut}"
+            )
         ax.set_title(title, loc="left", fontsize=10, color="#191919")
     axes[-1].plot([], [], color="#191919", lw=2.2, label="domain boundary face")
     axes[-1].plot([], [], color="#191919", lw=1.6, ls="--", label="partition face")
-    axes[-1].legend(ncol=2,loc="upper center", bbox_to_anchor=(0.5, -0.01), frameon=False,
-                    fontsize=9)
+    axes[-1].legend(
+        ncol=2,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.01),
+        frameon=False,
+        fontsize=9,
+    )
     fig.tight_layout()
     fig.savefig(fname, dpi=150, bbox_inches="tight")
 
@@ -682,24 +749,33 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cell-size", type=float, default=0.1)
     parser.add_argument("--fractures", choices=["interior", "full"], default="interior")
-    parser.add_argument("--strategy", choices=["coupling", "cluster"], default="coupling")
+    parser.add_argument(
+        "--strategy", choices=["coupling", "cluster"], default="coupling"
+    )
     parser.add_argument("--halo", type=int, default=1, help="cluster strategy only")
-    parser.add_argument("--metis", choices=["recursive", "kway"], default=None,
-                        help="default: pymetis's choice (recursive for <= 8 parts)")
-    parser.add_argument("--ufactor", type=int, default=None,
-                        help="METIS imbalance tolerance in 1/1000")
+    parser.add_argument(
+        "--metis",
+        choices=["recursive", "kway"],
+        default=None,
+        help="default: pymetis's choice (recursive for <= 8 parts)",
+    )
+    parser.add_argument(
+        "--ufactor", type=int, default=None, help="METIS imbalance tolerance in 1/1000"
+    )
     args = parser.parse_args()
     extent = (0.0, 1.0) if args.fractures == "full" else (0.2, 0.8)
 
     payloads = global_plot = None
     if rank == 0:
         t0 = time.time()
-        model = MyModel(params={
-            "grid_type": "simplex",
-            "meshing_arguments": {"cell_size": args.cell_size},
-            "gmsh_file_name": f"gmsh_mdg_distribute_{args.fractures}",
-            "fracture_extent": extent,
-        })
+        model = MyModel(
+            params={
+                "grid_type": "simplex",
+                "meshing_arguments": {"cell_size": args.cell_size},
+                "gmsh_file_name": f"gmsh_mdg_distribute_{args.fractures}",
+                "fracture_extent": extent,
+            }
+        )
         model.set_materials()
         model.set_geometry()
         mdg = model.mdg
@@ -709,13 +785,19 @@ def main() -> None:
             print(f"  {kind} dim={g.dim} cells={g.num_cells}", flush=True)
 
         part = partition_mdg(
-            mdg, nparts, strategy=args.strategy, halo=args.halo,
+            mdg,
+            nparts,
+            strategy=args.strategy,
+            halo=args.halo,
             recursive=None if args.metis is None else args.metis == "recursive",
             ufactor=args.ufactor,
         )
-        print(f"strategy {args.strategy}: {part.super_vertex.max() + 1} super-vertices, "
-              f"largest {np.bincount(part.super_vertex).max()} md cells; load per rank "
-              f"{np.bincount(part.owner, minlength=nparts).tolist()}", flush=True)
+        print(
+            f"strategy {args.strategy}: {part.super_vertex.max() + 1} super-vertices, "
+            f"largest {np.bincount(part.super_vertex).max()} md cells; load per rank "
+            f"{np.bincount(part.owner, minlength=nparts).tolist()}",
+            flush=True,
+        )
         payloads = [slice_mdg(mdg, part, r) for r in range(nparts)]
         for sd in mdg.subdomains():  # global owner per cell, for the plot only
             start = part.offsets[part.grids.index(sd)]
@@ -734,19 +816,30 @@ def main() -> None:
     if rank == 0:
         # Every global cell is owned by exactly one rank.
         n_glob = payload["global_num_cells"]
-        owned = np.sum([[s["owned"] for s in st["subdomains"] + st["interfaces"]]
-                        for st in all_stats], axis=0)
+        owned = np.sum(
+            [
+                [s["owned"] for s in st["subdomains"] + st["interfaces"]]
+                for st in all_stats
+            ],
+            axis=0,
+        )
         assert np.array_equal(owned, n_glob), (owned, n_glob)
         for r, st in enumerate(all_stats):
             print(f"rank {r}: local mdg", flush=True)
             for s in st["subdomains"]:
-                print(f"  sd   dim={s['dim']} cells={s['cells']:4d} "
-                      f"(owned {s['owned']:4d}) faces={s['faces']:4d} "
-                      f"partition_faces={s['partition_faces']:3d} "
-                      f"boundary_grid_cells={s['boundary_cells']}", flush=True)
+                print(
+                    f"  sd   dim={s['dim']} cells={s['cells']:4d} "
+                    f"(owned {s['owned']:4d}) faces={s['faces']:4d} "
+                    f"partition_faces={s['partition_faces']:3d} "
+                    f"boundary_grid_cells={s['boundary_cells']}",
+                    flush=True,
+                )
             for s in st["interfaces"]:
-                print(f"  intf dim={s['dim']} cells={s['cells']:4d} "
-                      f"(owned {s['owned']:4d})", flush=True)
+                print(
+                    f"  intf dim={s['dim']} cells={s['cells']:4d} "
+                    f"(owned {s['owned']:4d})",
+                    flush=True,
+                )
         tag = f"cluster_halo{args.halo}" if args.strategy == "cluster" else "coupling"
         fname = f"mdg_distribute_{tag}_{args.fractures}_{nparts}.png"
         plot(global_plot, all_plot, all_stats, nparts, fname)
