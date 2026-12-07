@@ -128,8 +128,9 @@ class Mpfa(pp.FVElliptic):
         # dimension.
         vector_source_dim: int = parameter_dictionary.get("ambient_dimension", sd.dim)
 
-        # Short cut: if sd.dim == 0, construct empty matrices right away
-        if sd.dim == 0:
+        # Short cut: if sd.dim == 0, construct empty matrices right away. The same for a
+        # grid without cells, as a local (MPI) grid may be.
+        if sd.dim == 0 or sd.num_cells == 0:
             matrix_dictionary[self.flux_matrix_key] = sps.csc_matrix(
                 (sd.num_faces, sd.num_cells)
             )
