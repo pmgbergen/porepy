@@ -21,6 +21,7 @@ from scipy import sparse as sps
 
 import porepy as pp
 from porepy.grids import mortar_grid
+from porepy.grids.communicator import Communicator
 
 if TYPE_CHECKING:
     from porepy.utils.porepy_types import GridLike
@@ -32,9 +33,17 @@ class MixedDimensionalGrid:
 
     """
 
+    global_num_cells: list[int]
+    """Set only on a local (MPI) mdg: number of cells of every grid of the global mdg,
+    in the order ``subdomains() + interfaces()``."""
+
     def __init__(self) -> None:
         self.name = "Mixed-dimensional grid"
         """Name of the md-grid, initiated as ``'Mixed-dimensional grid'``."""
+
+        self.comm: Communicator = Communicator()
+        """Global operations over the domain (sums, maxima, ...). Use it instead of
+        plain numpy reductions to keep code valid on a partitioned grid."""
 
         self._subdomain_data: dict[pp.Grid, dict] = {}
         """Dictionary storing data associated with subdomains."""

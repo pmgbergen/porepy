@@ -134,6 +134,10 @@ class LinearSolverBase(ABC):
 
     """
 
+    supports_distributed: bool = False
+    """Whether the solver can solve the linear system of a partitioned (parallel)
+    model, given each process's local part."""
+
     def initialize_with_model(self, model: pp.PorePyModel) -> None:
         """Initialize model-dependent solver state.
 

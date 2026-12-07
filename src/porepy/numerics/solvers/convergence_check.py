@@ -15,7 +15,7 @@ import logging
 from abc import ABC, abstractmethod
 from copy import copy
 from enum import StrEnum
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 
@@ -222,6 +222,24 @@ class ConvergenceCriterion(ABC):
         """
         pass
 
+    def setup(
+        self,
+        comm: pp.Communicator,
+        variable_indexer: pp.ad.VariableIndexer,
+        equation_indexer: pp.ad.EquationIndexer,
+    ) -> None:
+        """Prepare for a parallel model. Called if there is more than one process.
+
+        A criterion that looks at local data must be adapted here, so that it decides
+        the same on all processes. The increment- and residual-based criteria do this.
+
+        Parameters:
+            comm: The communicator of the model's grid.
+            variable_indexer: Describes increments.
+            equation_indexer: Describes residuals.
+
+        """
+
     def reset(self) -> None:
         """Reset any internal state of the convergence criterion."""
         pass
@@ -243,6 +261,24 @@ class DivergenceCriterion(ABC):
 
         """
         pass
+
+    def setup(
+        self,
+        comm: pp.Communicator,
+        variable_indexer: pp.ad.VariableIndexer,
+        equation_indexer: pp.ad.EquationIndexer,
+    ) -> None:
+        """Prepare for a parallel model. Called if there is more than one process.
+
+        A criterion that looks at local data must be adapted here, so that it decides
+        the same on all processes. The increment- and residual-based criteria do this.
+
+        Parameters:
+            comm: The communicator of the model's grid.
+            variable_indexer: Describes increments.
+            equation_indexer: Describes residuals.
+
+        """
 
     def reset(self) -> None:
         """Reset any internal state of the divergence criterion."""
@@ -279,6 +315,23 @@ class ConvergenceCriteria(dict[str, ConvergenceCriterion]):
             info[name] = inf
         return status, info
 
+    def setup(
+        self,
+        comm: pp.Communicator,
+        variable_indexer: pp.ad.VariableIndexer,
+        equation_indexer: pp.ad.EquationIndexer,
+    ) -> None:
+        """Prepare all criteria for a parallel model.
+
+        Parameters:
+            comm: The communicator of the model's grid.
+            variable_indexer: Describes increments.
+            equation_indexer: Describes residuals.
+
+        """
+        for criterion in self.values():
+            criterion.setup(comm, variable_indexer, equation_indexer)
+
     def reset(self) -> None:
         """Reset all convergence criteria in the collection."""
         for criterion in self.values():
@@ -305,6 +358,23 @@ class DivergenceCriteria(dict[str, DivergenceCriterion]):
             status[name] = criterion.check(*args, **kwargs)
         return status
 
+    def setup(
+        self,
+        comm: pp.Communicator,
+        variable_indexer: pp.ad.VariableIndexer,
+        equation_indexer: pp.ad.EquationIndexer,
+    ) -> None:
+        """Prepare all criteria for a parallel model.
+
+        Parameters:
+            comm: The communicator of the model's grid.
+            variable_indexer: Describes increments.
+            equation_indexer: Describes residuals.
+
+        """
+        for criterion in self.values():
+            criterion.setup(comm, variable_indexer, equation_indexer)
+
     def reset(self) -> None:
         """Reset all divergence criteria in the collection."""
         for criterion in self.values():
@@ -313,6 +383,11 @@ class DivergenceCriteria(dict[str, DivergenceCriterion]):
 
 class NanDivergenceCriterion(DivergenceCriterion):
     """Divergence criterion, that checks for NaN values."""
+
+    _comm: pp.Communicator | None = None
+    """Set for a parallel model."""
+    _owned: np.ndarray
+    """Owned entries of the checked vector, set together with :attr:`_comm`."""
 
     def check(self, *args, **kwargs) -> ConvergenceStatus:
         """Check for NaN values in the nonlinear increment and residual.
@@ -326,7 +401,12 @@ class NanDivergenceCriterion(DivergenceCriterion):
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        if np.isnan(kwargs["value"]).any():
+        value = kwargs["value"]
+        if self._comm is None:
+            has_nan = bool(np.isnan(value).any())
+        else:  # All processes must agree.
+            has_nan = self._comm.any(bool(np.isnan(value[self._owned]).any()))
+        if has_nan:
             logger.info(self.divergence_msg())
             return ConvergenceStatus.FAILED
         return ConvergenceStatus.CONVERGED
@@ -630,7 +710,48 @@ class CombinedDivergenceCriterion(CombinedCriterion, DivergenceCriterion):
 # Specific convergence and divergence criterion implementations.
 
 
-class IncrementBasedNanCriterion(NanDivergenceCriterion):
+def _setup_for(criterion: Any, comm: pp.Communicator, indexer: pp.ad.Indexer) -> None:
+    """Let a criterion on increments or residuals work on distributed vectors.
+
+    Parameters:
+        criterion: The criterion.
+        comm: The communicator of the model's grid.
+        indexer: Describes the vectors the criterion checks.
+
+    """
+    if hasattr(criterion, "metric"):
+        criterion.metric = criterion.metric.setup(comm, indexer)
+    else:  # NaN criteria.
+        criterion._comm, criterion._owned = comm, comm.owned_dofs(indexer)
+
+
+class _IncrementBased:
+    """Mixin for criteria checking increments."""
+
+    def setup(
+        self,
+        comm: pp.Communicator,
+        variable_indexer: pp.ad.VariableIndexer,
+        equation_indexer: pp.ad.EquationIndexer,
+    ) -> None:
+        """See :meth:`ConvergenceCriterion.setup`."""
+        _setup_for(self, comm, variable_indexer)
+
+
+class _ResidualBased:
+    """Mixin for criteria checking residuals."""
+
+    def setup(
+        self,
+        comm: pp.Communicator,
+        variable_indexer: pp.ad.VariableIndexer,
+        equation_indexer: pp.ad.EquationIndexer,
+    ) -> None:
+        """See :meth:`ConvergenceCriterion.setup`."""
+        _setup_for(self, comm, equation_indexer)
+
+
+class IncrementBasedNanCriterion(_IncrementBased, NanDivergenceCriterion):
     """NaN divergence criterion based on the increment."""
 
     def check(self, increment: np.ndarray, **kwargs) -> ConvergenceStatus:
@@ -646,7 +767,7 @@ class IncrementBasedNanCriterion(NanDivergenceCriterion):
         return super().check(value=increment)
 
 
-class ResidualBasedNanCriterion(NanDivergenceCriterion):
+class ResidualBasedNanCriterion(_ResidualBased, NanDivergenceCriterion):
     """NaN divergence criterion based on the residual."""
 
     def check(self, residual: np.ndarray, **kwargs) -> ConvergenceStatus:
@@ -662,7 +783,9 @@ class ResidualBasedNanCriterion(NanDivergenceCriterion):
         return super().check(value=residual)
 
 
-class IncrementBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
+class IncrementBasedAbsoluteDivergenceCriterion(
+    _IncrementBased, AbsoluteDivergenceCriterion
+):
     """Absolute divergence criterion based on the increment."""
 
     def check(self, increment: np.ndarray, **kwargs) -> ConvergenceStatus:
@@ -678,7 +801,9 @@ class IncrementBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
         return super().check(value=increment)
 
 
-class ResidualBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
+class ResidualBasedAbsoluteDivergenceCriterion(
+    _ResidualBased, AbsoluteDivergenceCriterion
+):
     """Absolute divergence criterion based on the residual."""
 
     def check(self, residual: np.ndarray, **kwargs) -> ConvergenceStatus:
@@ -695,7 +820,9 @@ class ResidualBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
         return super().check(value=residual)
 
 
-class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
+class IncrementBasedRelativeDivergenceCriterion(
+    _IncrementBased, RelativeDivergenceCriterion
+):
     """Relative divergence criterion based on the increment."""
 
     def check(
@@ -714,7 +841,9 @@ class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
         return super().check(value=increment, reference=reference_increment)
 
 
-class ResidualBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
+class ResidualBasedRelativeDivergenceCriterion(
+    _ResidualBased, RelativeDivergenceCriterion
+):
     """Relative divergence criterion based on the residual."""
 
     def check(
@@ -733,7 +862,7 @@ class ResidualBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
         return super().check(value=residual, reference=reference_residual)
 
 
-class IncrementBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
+class IncrementBasedAbsoluteCriterion(_IncrementBased, AbsoluteConvergenceCriterion):
     """Absolute convergence criterion based on the increment."""
 
     def check(
@@ -752,7 +881,7 @@ class IncrementBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
         return super().check(value=increment)
 
 
-class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
+class IncrementBasedRelativeCriterion(_IncrementBased, RelativeConvergenceCriterion):
     """Relative convergence criterion based on the increment."""
 
     def check(
@@ -772,7 +901,7 @@ class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
         return super().check(value=increment, reference=reference_increment)
 
 
-class ResidualBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
+class ResidualBasedAbsoluteCriterion(_ResidualBased, AbsoluteConvergenceCriterion):
     """Absolute convergence criterion based on the residual."""
 
     def check(
@@ -791,7 +920,7 @@ class ResidualBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
         return super().check(value=residual)
 
 
-class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
+class ResidualBasedRelativeCriterion(_ResidualBased, RelativeConvergenceCriterion):
     """Relative convergence criterion based on the residual."""
 
     def check(
@@ -811,7 +940,7 @@ class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
         return super().check(value=residual, reference=reference_residual)
 
 
-class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
+class IncrementBasedCombinedCriterion(_IncrementBased, CombinedConvergenceCriterion):
     """Combined convergence criterion based on the increment."""
 
     def check(
@@ -831,7 +960,7 @@ class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
         return super().check(value=increment, reference=reference_increment)
 
 
-class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
+class ResidualBasedCombinedCriterion(_ResidualBased, CombinedConvergenceCriterion):
     """Combined convergence criterion based on the residual."""
 
     def check(
@@ -851,7 +980,9 @@ class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
         return super().check(value=residual, reference=reference_residual)
 
 
-class IncrementBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
+class IncrementBasedCombinedDivergenceCriterion(
+    _IncrementBased, CombinedDivergenceCriterion
+):
     """Combined divergence criterion based on the increment."""
 
     def check(
@@ -870,7 +1001,9 @@ class IncrementBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
         return super().check(value=increment, reference=reference_increment)
 
 
-class ResidualBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
+class ResidualBasedCombinedDivergenceCriterion(
+    _ResidualBased, CombinedDivergenceCriterion
+):
     """Combined divergence criterion based on the residual."""
 
     def check(

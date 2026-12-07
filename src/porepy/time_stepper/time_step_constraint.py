@@ -169,7 +169,10 @@ class CourantTimeStepConstraint(TimeStepConstraint):
         for subdomain in model.mdg.subdomains():
             domains = [subdomain]
             v_op = model.darcy_flux(domains)
-            v = np.max(abs(model.equation_system.evaluate(v_op)))
+            # Over the whole domain: all processes must choose the same time step.
+            comm = model.mdg.comm
+            flux = abs(model.equation_system.evaluate(v_op))
+            v = comm.max(flux, grid=subdomain, entity="faces")
             # As darcy_flux docstring suggests, its unit is [m^2 / s], because it is not
             # scaled by the mobility term. Dividing it by the fluid viscosity ensures
             # the right unit for a single-phase problem.
@@ -178,6 +181,10 @@ class CourantTimeStepConstraint(TimeStepConstraint):
             if v < self.atol:
                 # Velocity is zero in this subdomain, not applying constraint.
                 continue
-            x = subdomain.cell_diameters(cell_wise=False, func=np.max).min()
+            # The largest cell diameter of the subdomain.
+            diameters = (
+                subdomain.cell_diameters() if subdomain.num_cells else np.zeros(0)
+            )
+            x = comm.max(diameters, grid=subdomain)
             dt = min(dt, self.target_cfl * x / v)
         return dt

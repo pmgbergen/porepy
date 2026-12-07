@@ -9,6 +9,7 @@ or to a file format other than vtu.
 
 from __future__ import annotations
 
+import logging
 import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence, Union, cast
@@ -18,6 +19,8 @@ from numpy.typing import NDArray
 
 import porepy as pp
 from porepy.viz.exporter import DataInput
+
+logger = logging.getLogger(__name__)
 
 
 class DataSavingMixin(pp.PorePyModel):
@@ -76,7 +79,10 @@ class DataSavingMixin(pp.PorePyModel):
 
     def save_statistics(self):
         """Save solver statistics to file."""
-        self.nonlinear_solver_statistics.save()
+        # One writer in parallel. Iteration counts and norms agree on all processes,
+        # but the recorded mesh sizes are those of this process's local grid.
+        if self.mdg.comm.rank == 0:
+            self.nonlinear_solver_statistics.save()
 
     def collect_data(self) -> Any:
         """Collect relevant simulation data to be stored in attr:`results`.
@@ -97,6 +103,8 @@ class DataSavingMixin(pp.PorePyModel):
 
     def write_pvd_and_vtu(self) -> None:
         """Helper function for writing the .vtu and .pvd files and time information."""
+        if self.mdg.comm.size > 1:  # No parallel export.
+            return
         self.time_manager.write_time_information(
             Path(self.params["folder_name"]) / "times.json"
         )
@@ -205,15 +213,18 @@ class DataSavingMixin(pp.PorePyModel):
         each time step.
 
         """
-        self.exporter = pp.Exporter(
-            self.mdg,
-            self.params["file_name"],
-            folder_name=self.params["folder_name"],
-            export_constants_separately=self.params.get(
-                "export_constants_separately", False
-            ),
-            length_scale=self.units.m,
-        )
+        if self.mdg.comm.size == 1:
+            self.exporter = pp.Exporter(
+                self.mdg,
+                self.params["file_name"],
+                folder_name=self.params["folder_name"],
+                export_constants_separately=self.params.get(
+                    "export_constants_separately", False
+                ),
+                length_scale=self.units.m,
+            )
+        elif self.mdg.comm.rank == 0:
+            logger.warning("Parallel export is not supported: nothing is exported.")
 
         if (
             "solver_statistics_file_name" in self.params
@@ -461,6 +472,8 @@ class IterationExporting(pp.PorePyModel):
     def initialize_data_saving(self):
         """Initialize iteration exporter."""
         super().initialize_data_saving()
+        if self.mdg.comm.size > 1:
+            return
         # Having a separate exporter for iterations avoids distinguishing between
         # iterations and time steps in the regular exporter's history.
         folder = Path(self.params["folder_name"])
@@ -488,6 +501,8 @@ class IterationExporting(pp.PorePyModel):
 
         This method is typically called by after_nonlinear_iteration.
         """
+        if self.mdg.comm.size > 1:
+            return
         # To make sure the nonlinear iteration index does not interfere with the time
         # part, we multiply the latter by the next power of ten above the maximum number
         # of nonlinear iterations. Default value set to 10 in accordance with the
@@ -522,7 +537,8 @@ class IterationExporting(pp.PorePyModel):
             updated_variables=updated_variables,
         )
         self.save_data_iteration()
-        self.iteration_exporter.write_pvd()
+        if self.mdg.comm.size == 1:
+            self.iteration_exporter.write_pvd()
 
     def prepare_simulation(self):
         """Prepare simulation.
@@ -533,7 +549,8 @@ class IterationExporting(pp.PorePyModel):
         """
         super().prepare_simulation()
         self.save_data_iteration()
-        self.iteration_exporter.write_pvd()
+        if self.mdg.comm.size == 1:
+            self.iteration_exporter.write_pvd()
 
 
 class ResidualExporting:

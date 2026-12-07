@@ -167,6 +167,8 @@ class MockEquationSystem:
 
 
 class MockMdg:
+    comm = pp.Communicator()
+
     def subdomains(self):
         return []
 

@@ -107,6 +107,9 @@ class NewtonSolver(NonlinearSolverBase):
 
     """
 
+    supports_distributed: bool = True
+    """Whether the solver may be used on a partitioned (parallel) grid."""
+
     def __init__(
         self,
         params: Optional[dict] = None,
@@ -405,6 +408,8 @@ class NewtonSolver(NonlinearSolverBase):
         """
         # Model-dependent setup of a linear solver is done once.
         if not self._linear_solver_initialized:
+            if model.mdg.comm.size > 1:
+                self._setup_parallel(model)
             self.linear_solver.initialize_with_model(model)
             _deprecation_warning_assemble_linear_system(model)
             self._linear_solver_initialized = True
@@ -441,6 +446,34 @@ class NewtonSolver(NonlinearSolverBase):
         self.after_nonlinear_loop()
 
         return solver_status
+
+    def _setup_parallel(self, model: pp.PorePyModel) -> None:
+        """Check that the solvers can run in parallel and prepare the criteria.
+
+        Parameters:
+            model: A model on a partitioned grid.
+
+        Raises:
+            RuntimeError: If the nonlinear or linear solver is serial only. A serial
+                linear solver would run without complaint, but every process would
+                solve its own local system, which is wrong.
+
+        """
+        for solver in (self, self.linear_solver):
+            if not getattr(solver, "supports_distributed", False):
+                raise RuntimeError(
+                    f"{type(solver).__name__} does not support parallel runs. For the "
+                    "linear solver, use pp_solvers.parallel.MPIIterativeLinearSolver."
+                )
+        equation_system = model.equation_system
+        variables = equation_system.variable_indexer.construct_restricted_indexer(
+            self.get_active_variables(model)
+        )
+        equations = equation_system.equation_indexer.construct_restricted_indexer(
+            self.get_active_equations(model)
+        )
+        for criteria in (self.convergence_criteria, self.divergence_criteria):
+            criteria.setup(model.mdg.comm, variables, equations)
 
     def before_nonlinear_loop(self, model: pp.PorePyModel) -> None:
         """Prepare for the nonlinear loop.

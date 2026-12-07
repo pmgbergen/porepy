@@ -73,6 +73,9 @@ class LineSearchNewtonSolver(NewtonSolver):
     params: dict[str, Any]
     """Solver parameters."""
 
+    supports_distributed: bool = False
+    """The line search computes norms and step lengths from local data."""
+
     @property
     def min_line_search_weight(self):
         """Minimum weight for the line search weights."""

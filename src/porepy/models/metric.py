@@ -39,20 +39,79 @@ class Metric(ABC):
         """
         pass
 
+    def setup(self, comm: pp.Communicator, indexer: pp.ad.Indexer) -> Metric:
+        """Prepare the metric for vectors of a partitioned (parallel) model.
 
-def _normalized_euclidean_norm(values: np.ndarray) -> float:
+        Called by the nonlinear solver if there is more than one process. Metrics that
+        take the model get the communicator from it and need nothing here.
+
+        Parameters:
+            comm: The communicator of the model's grid.
+            indexer: Describes the vectors the metric will be applied to.
+
+        Returns:
+            The metric to use for such vectors.
+
+        """
+        return self
+
+
+def _normalized_euclidean_norm(
+    values: np.ndarray, comm: pp.Communicator | None = None
+) -> float:
     """Compute the Euclidean norm of an array, normalized by the root of its size.
 
     Parameters:
         values: Array to compute the norm of.
+        comm: If given, ``values`` are this process's owned entries of a distributed
+            array, and the norm of the whole array is computed (collective).
 
     Returns:
         Normalized norm of ``values``. Zero if ``values`` is empty.
 
     """
-    return float(
-        np.linalg.norm(values) / np.sqrt(values.size) if values.size > 0 else 0.0
-    )
+    if comm is None:
+        return float(
+            np.linalg.norm(values) / np.sqrt(values.size) if values.size > 0 else 0.0
+        )
+    squares = comm.sum(float(np.sum(np.abs(values) ** 2)))
+    size = comm.sum(values.size)
+    return float(np.sqrt(squares / size)) if size > 0 else 0.0
+
+
+def _norms_by_name(
+    comm: pp.Communicator, indexer: pp.ad.Indexer, values: np.ndarray
+) -> dict[str, float]:
+    """Normalized Euclidean norm of each variable or equation block.
+
+    Parameters:
+        comm: The communicator of the grid.
+        indexer: Describes ``values``.
+        values: A vector of variables or equations.
+
+    Returns:
+        Dictionary mapping each name to the norm of its block.
+
+    """
+    if comm.size == 1:
+        return {
+            name: _normalized_euclidean_norm(
+                values[np.concatenate(list(domains.values()))]
+            )
+            for name, domains in indexer.group_by_name().items()
+        }
+    owned = comm.owned_dofs(indexer)
+    # Not group_by_name(): it drops names without DOFs, and a process without e.g.
+    # fracture cells must still take part in the reductions for the fracture unknowns.
+    blocks: dict[str, list[np.ndarray]] = {}
+    for item, dofs in indexer.indices.items():
+        blocks.setdefault(item.name, []).append(dofs)
+    norms = {}
+    for name, dofs_list in blocks.items():
+        dofs = np.concatenate(dofs_list)
+        if comm.sum(dofs.size) > 0:
+            norms[name] = _normalized_euclidean_norm(values[dofs[owned[dofs]]], comm)
+    return norms
 
 
 def _initialize_indexer[T: (pp.ad.EquationOnDomain, pp.ad.Variable)](
@@ -89,6 +148,29 @@ class EuclideanMetric(Metric):
 
     """
 
+    _comm: pp.Communicator | None = None
+    """Set by :meth:`setup` for a parallel model."""
+    _owned: np.ndarray
+    """Owned entries of the vectors, set together with :attr:`_comm`."""
+
+    def setup(self, comm: pp.Communicator, indexer: pp.ad.Indexer) -> Metric:
+        """A copy of the metric that only counts owned entries, and reduces.
+
+        A copy, because one instance is typically given for both increments and
+        residuals, whose entries are ordered differently.
+
+        Parameters:
+            comm: The communicator of the model's grid.
+            indexer: Describes the vectors the metric will be applied to.
+
+        Returns:
+            The new metric.
+
+        """
+        bound = type(self)()
+        bound._comm, bound._owned = comm, comm.owned_dofs(indexer)
+        return bound
+
     def __call__(self, values: np.ndarray) -> dict[str, float]:
         """Compute the Euclidean norm of an array.
 
@@ -99,7 +181,9 @@ class EuclideanMetric(Metric):
             Dictionary with the key ``"norm"`` and the norm as value.
 
         """
-        return {"norm": _normalized_euclidean_norm(values)}
+        if self._comm is not None:
+            values = values[self._owned]
+        return {"norm": _normalized_euclidean_norm(values, self._comm)}
 
 
 class VariableBasedEuclideanMetric(Metric):
@@ -149,13 +233,7 @@ class VariableBasedEuclideanMetric(Metric):
                 tags=self.variable_tags,
             )
 
-        # Compute norms for each variable block
-        norms: dict[str, float] = {}
-        for name, domains_dofs in self.variable_indexer.group_by_name().items():
-            indices = np.concatenate(list(domains_dofs.values()))
-            norms[name] = _normalized_euclidean_norm(values[indices])
-
-        return norms
+        return _norms_by_name(self.model.mdg.comm, self.variable_indexer, values)
 
 
 class EquationBasedEuclideanMetric(Metric):
@@ -205,11 +283,7 @@ class EquationBasedEuclideanMetric(Metric):
                 tags=self.equation_tags,
             )
 
-        norms = {}
-        for name, domains_dofs in self.equation_indexer.group_by_name().items():
-            indices = np.concatenate(list(domains_dofs.values()))
-            norms[name] = _normalized_euclidean_norm(values[indices])
-        return norms
+        return _norms_by_name(self.model.mdg.comm, self.equation_indexer, values)
 
 
 def _lebesgue2_norm(
@@ -233,19 +307,21 @@ def _lebesgue2_norm(
     """
     domain_and_range = OperatorSpace.from_domains(grids)
     l2_norm = pp.ad.Function(partial(pp.ad.l2_norm, dim), "l2_norm", domain_and_range)
-    return float(
-        np.sqrt(
-            np.sum(
-                model.equation_system.evaluate(
-                    model.volume_integral(
-                        l2_norm(values) * l2_norm(values),
-                        grids,
-                        1,
-                    )
-                )
+    integrals = cast(
+        np.ndarray,
+        model.equation_system.evaluate(
+            model.volume_integral(
+                l2_norm(values) * l2_norm(values),
+                grids,
+                1,
             )
-        )
+        ),
     )
+    comm = model.mdg.comm
+    if comm.size > 1:  # Count each cell once, on its owner.
+        owned = [comm.owned_cells(cast(pp.Grid, grid)) for grid in grids]
+        integrals = integrals[np.concatenate(owned)]
+    return float(np.sqrt(comm.sum(integrals)))
 
 
 class VariableBasedLebesgueMetric(Metric):

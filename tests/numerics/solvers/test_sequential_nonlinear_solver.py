@@ -124,6 +124,7 @@ def test_failing_sequential_solver(divergence_criteria_provided: bool):
     """Test sequential solver failure when outer convergence is not reached."""
     max_iter = 5
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
     solver = pp.solvers.SequentialNonlinearSolver(
         max_iterations=max_iter,
@@ -166,6 +167,7 @@ def test_sequential_solver_failing_subsolvers():
     """Test outer convergence despite a failing subsolver."""
     iters_to_converge = 3
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
     solver = pp.solvers.SequentialNonlinearSolver(
         subsolvers=[
@@ -238,6 +240,7 @@ def test_active_equations_variables(
         ],
     )
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
 
     # Expected equations and variables should be non-duplicating lists with preserved

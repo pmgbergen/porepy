@@ -90,6 +90,13 @@ class MortarGrid:
         obj.__id = next(cls._counter)
         return obj
 
+    # The following are set only on the grids of a local (MPI) mdg, see
+    # pp_solvers.parallel.local_mdg.
+    cell_l2g: np.ndarray
+    """Index of each cell in the global grid."""
+    cell_owner: np.ndarray
+    """Rank owning each cell."""
+
     def __init__(
         self,
         dim: int,

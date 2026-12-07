@@ -86,6 +86,11 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
         """Number of indices in a vector of multiple operators that corresponds to this
         indexer.
 
+        This is the length of the vector on this process. On a partitioned (MPI) grid
+        it includes ghost cells, so it is neither the size of the global problem nor
+        the number of unknowns owned here: for those, use
+        ``mdg.comm.owned_dofs(indexer)`` and ``mdg.comm.sum``.
+
         """
 
     def projection_indices(self, operators: list[EquationOrVariableType]) -> np.ndarray:

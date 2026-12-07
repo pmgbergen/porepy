@@ -74,6 +74,17 @@ class Grid:
         obj.__id = next(cls._counter)
         return obj
 
+    # The following are set only on the grids of a local (MPI) mdg, see
+    # pp_solvers.parallel.local_mdg.
+    cell_l2g: np.ndarray
+    """Index of each cell in the global grid."""
+    cell_owner: np.ndarray
+    """Rank owning each cell."""
+    face_l2g: np.ndarray
+    """Index of each face in the global grid."""
+    node_l2g: np.ndarray
+    """Index of each node in the global grid."""
+
     def __init__(
         self,
         dim: int,

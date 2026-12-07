@@ -22,6 +22,7 @@ from porepy.applications.initialization.steady_state_early_stop import (
 def mock_model(state: np.ndarray, residual: np.ndarray, time: float) -> MagicMock:
     """Model with two variables "a" and "b" of one dof each and one equation "eq"."""
     model = MagicMock()
+    model.mdg.comm = pp.Communicator()
     model.equation_system.variable_indexer.group_by_name.return_value = {
         "a": {"grid": np.array([0])},
         "b": {"grid": np.array([1])},

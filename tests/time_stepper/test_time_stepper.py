@@ -51,6 +51,8 @@ class MockEquationSystem:
 class MockMixedDimensionalGrid:
     """Used internally in MockModel."""
 
+    comm = pp.Communicator()
+
     def subdomains(self):
         return []
 
