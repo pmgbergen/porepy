@@ -883,10 +883,17 @@ class Grid:
         """
         Returns:
             An array with ``shape=(num_boundary_faces,)`` containing the indices of
-            all faces tagged as either fractures, domain boundary or tip.
+            all faces tagged as either fractures, domain boundary or tip, and the
+            partition faces of a local (MPI) grid.
 
         """
-        return self._indices(tags.all_face_tags(self.tags))
+        is_boundary = tags.all_face_tags(self.tags)
+        # Faces where a local (MPI) grid was cut from the global one. They have one
+        # cell, so discretizations must close their local systems with a boundary
+        # condition there (BoundaryCondition defaults to Neumann).
+        if "partition_faces" in self.tags:
+            is_boundary = np.logical_or(is_boundary, self.tags["partition_faces"])
+        return self._indices(is_boundary)
 
     def get_all_boundary_nodes(self) -> np.ndarray:
         """
