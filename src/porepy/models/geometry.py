@@ -887,6 +887,9 @@ class ModelGeometry(pp.PorePyModel):
         primary_subdomains: list[pp.Grid] = []
         for intf in interfaces:
             primary_subdomains.append(self.mdg.interface_to_subdomain_pair(intf)[0])
+        # Several interfaces can share a primary subdomain. Keep one copy of each, or
+        # the operators below grow with (number of interfaces) x (number of faces).
+        primary_subdomains = list(dict.fromkeys(primary_subdomains))
 
         # Projection operator between the subdomains and interfaces. The projection is
         # constructed to only consider the higher-dimensional subdomains.
