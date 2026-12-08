@@ -3402,10 +3402,11 @@ class ReactionRatesKineticFromExperimentReleaseFraction:
             "LiY_dissolution": 7.82e-6,
         }
         # set a fake rate constant
-        constants = self.params.get(
-            "reaction_rate_constants",
-            default_rate_constants,
-        )
+        # User values override the defaults per reaction; unspecified ones keep theirs.
+        constants = {
+            **default_rate_constants,
+            **self.params.get("reaction_rate_constants", {}),
+        }
 
         try:
             return constants[reaction.name]
@@ -3586,10 +3587,11 @@ class ReactionRatesKineticFromExperimentLimitedInventory:
             "LiY_dissolution": 7.82e-6,
         }
         # set a fake rate constant
-        constants = self.params.get(
-            "reaction_rate_constants",
-            default_rate_constants,
-        )
+        # User values override the defaults per reaction; unspecified ones keep theirs.
+        constants = {
+            **default_rate_constants,
+            **self.params.get("reaction_rate_constants", {}),
+        }
 
         try:
             return constants[reaction.name]
