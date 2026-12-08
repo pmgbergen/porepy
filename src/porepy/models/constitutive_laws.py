@@ -961,7 +961,7 @@ class LayerSpecificPermeability(ConstantPermeability):
 
         size=sum(sd.num_cells for sd in subdomains)
         if size == 0:
-            permeability= pp.wrap_as_dense_ad_array(np.zeros(0),)
+            permeability= pp.wrap_as_dense_ad_array(np.zeros(0), grids=subdomains)
             return permeability
 
 
@@ -992,7 +992,7 @@ class LayerSpecificPermeability(ConstantPermeability):
         k_all = np.concatenate(k_all)
 
         permeability = pp.wrap_as_dense_ad_array(
-            k_all, k_all.size, name="permeability"
+            k_all, size=k_all.size, name="permeability", grids=subdomains
         )
 
         if pp.compositional_flow.is_fractional_flow(self):
@@ -2423,7 +2423,10 @@ class PeacemanWellFlux(pp.PorePyModel):
         if len(heights) == 0:
             return pp.ad.Scalar(1.0, name="effective_point_well_length")
 
-        h_all = pp.wrap_as_dense_ad_array(np.concatenate(heights))
+        h_all = pp.wrap_as_dense_ad_array(
+            np.concatenate(heights),
+            grids=[sd for sd in subdomains if sd.dim == self.nd],
+        )
         # The current grid gives a 50 m well-cell height, but the 200 m Buntsandstein open-hole interval is used as the effective well completion length.
         h_all = pp.ad.Scalar(4.0) * h_all
         projection = pp.ad.MortarProjections(self.mdg, subdomains, interfaces)
@@ -5763,7 +5766,7 @@ class LayerSpecificReactiveTransportPorosity(pp.PorePyModel):
             else:
                 k_all.append(np.ones(sd.num_cells))
 
-        total_porosity = pp.wrap_as_dense_ad_array(np.hstack(k_all))
+        total_porosity = pp.wrap_as_dense_ad_array(np.hstack(k_all), grids=subdomains)
 
 
         return total_porosity
@@ -5793,7 +5796,7 @@ class LayerSpecificReactiveTransportPorosity(pp.PorePyModel):
 
         size=sum(sd.num_cells for sd in subdomains)
         if size == 0:
-            porosity= pp.wrap_as_dense_ad_array(0, size=0)
+            porosity= pp.wrap_as_dense_ad_array(0, size=0, grids=subdomains)
             return porosity
 
 

@@ -14,18 +14,18 @@ from porepy.models.compositional_flow import _fischer_burmeister
 
 def test_fischer_burmeister_has_finite_generalized_derivative_at_origin() -> None:
     """The complementarity function should be usable at a zero mineral state."""
-    var_0 = pp.ad.AdArray(
+    var_0 = pp.ad.SparseJacAdArray(
         np.array([0.0, 3.0]),
         sps.csr_matrix([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]]),
     )
-    var_1 = pp.ad.AdArray(
+    var_1 = pp.ad.SparseJacAdArray(
         np.array([0.0, 4.0]),
         sps.csr_matrix([[0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]),
     )
 
     result = _fischer_burmeister(var_0, var_1)
 
-    assert isinstance(result, pp.ad.AdArray)
+    assert isinstance(result, pp.ad.SparseJacAdArray)
     assert np.allclose(result.val, [0.0, -2.0])
     assert np.allclose(
         result.jac.toarray(),

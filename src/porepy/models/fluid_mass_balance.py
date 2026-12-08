@@ -586,9 +586,9 @@ class FluidMassBalanceEquationsReactiveTransport(pp.BalanceEquation):
         sd_eq = self.mass_balance_equation(subdomains)
         intf_eq = self.interface_darcy_flux_equation(codim_1_interfaces)
         well_eq = self.well_flux_equation(well_interfaces)
-        self.equation_system.set_equation(sd_eq, subdomains, {"cells": 1})
-        self.equation_system.set_equation(intf_eq, codim_1_interfaces, {"cells": 1})
-        self.equation_system.set_equation(well_eq, well_interfaces, {"cells": 1})
+        self.equation_system.set_equation(sd_eq)
+        self.equation_system.set_equation(intf_eq)
+        self.equation_system.set_equation(well_eq)
 
     def mass_balance_equation(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
         """Mass balance equation for subdomains.
@@ -880,7 +880,7 @@ class FluidMassBalanceEquationsReactiveTransportWithWells(FluidMassBalanceEquati
         mass_eq= super().mass_balance_equation(subdomains)
         p_control = pp.ad.Scalar(self.params["production_pressure"])
         mask_inj,mask_prod = self.global_well_masks(subdomains)
-        mask_prod_ad = pp.wrap_as_dense_ad_array(mask_prod.astype(float))
+        mask_prod_ad = pp.wrap_as_dense_ad_array(mask_prod.astype(float), grids=subdomains)
 
         prod_pressure_constraint = mask_prod_ad * (self.pressure(subdomains) - p_control)
         prod_pressure_constraint.set_name("production_pressure_constraint")        

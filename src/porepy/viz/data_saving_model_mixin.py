@@ -755,9 +755,7 @@ class ExportingSpeciesConcentration:
         data = super().data_to_export()
         # sds=self.mdg.subdomains(dim=self.nd)
         sds = self.mdg.subdomains()
-        initial_time = getattr(
-            self.time_manager, "time_init", self.time_manager.schedule[0]
-        )
+        initial_time = self.time_manager.time_init
         is_initial_time = np.isclose(self.time_manager.time, initial_time)
         baseline_attr = "_initial_molar_bulk_concentration_for_export"
         if not hasattr(self, baseline_attr):
@@ -826,7 +824,9 @@ class ExportingCellDarcyFlux:
         domain = max(self.mdg.subdomains(), key=lambda sd: sd.dim)
         dim = domain.dim
 
-        face_fluxes = self.darcy_flux(self.mdg.subdomains()).value(self.equation_system)
+        face_fluxes = self.equation_system.evaluate(
+            self.darcy_flux(self.mdg.subdomains())
+        )
         face_fluxes = np.asarray(face_fluxes).ravel()
 
         cell_fluxes = np.zeros((dim, domain.num_cells), dtype=float)

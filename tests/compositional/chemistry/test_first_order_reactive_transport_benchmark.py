@@ -493,7 +493,7 @@ def test_first_order_reactive_transport_gaussian_solution():
         dt_init=0.05,
         constant_dt=True,
         iter_max=50,
-        print_info=False,
+        # print_info=False,  # removed from TimeManager upstream
         dt_min_max=(1e-5, 1e0),
     )
 
@@ -509,9 +509,9 @@ def test_first_order_reactive_transport_gaussian_solution():
 
     solver_params = {
         "prepare_simulation": False,
-        "max_iterations": 50,
-        "nl_convergence_tol": 1e-10,
-        "nl_convergence_tol_res": 1e-10,
+        "nl_max_iterations": 50,
+        "nl_convergence_inc_atol": 1e-10,
+        "nl_convergence_res_atol": 1e-10,
         "progressbars": False,
     }
 
@@ -617,7 +617,7 @@ def test_reactive_transport_pulse_solution():
         dt_init=0.025,
         constant_dt=True,
         iter_max=50,
-        print_info=False,
+        # print_info=False,  # removed from TimeManager upstream
         dt_min_max=(1e-5, 1e0),
     )
 
@@ -633,9 +633,9 @@ def test_reactive_transport_pulse_solution():
 
     solver_params = {
         "prepare_simulation": False,
-        "max_iterations": 50,
-        "nl_convergence_tol": 1e-10,
-        "nl_convergence_tol_res": 1e-10,
+        "nl_max_iterations": 50,
+        "nl_convergence_inc_atol": 1e-10,
+        "nl_convergence_res_atol": 1e-10,
         "progressbars": False,
     }
 

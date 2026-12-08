@@ -256,7 +256,7 @@ class SolutionStrategyMyModel(pp.PorePyModel):
         for comp in self.fluid.components:
             flux = self.equation_system.evaluate(self.component_flux(comp, sds))
             self.comp_flux_after_solve[comp.name] = flux
-            self.div_fluxes[comp.name] = self.equation_system.evaluate(div @ flux)
+            self.div_fluxes[comp.name] = self.equation_system.evaluate(div) @ flux
 
         super().after_nonlinear_convergence()
 
@@ -434,7 +434,7 @@ def test_kinetic_mineral_reaction_consumes_li2co3_without_negative_concentration
         dt_init=0.2,
         constant_dt=True,
         iter_max=50,
-        print_info=False,
+        # print_info=False,  # removed from TimeManager upstream
         dt_min_max=(1e-5, 1e0),
     )
 
@@ -457,9 +457,12 @@ def test_kinetic_mineral_reaction_consumes_li2co3_without_negative_concentration
 
     solver_params = {
         "prepare_simulation": False,
-        "max_iterations": 50,
-        "nl_convergence_tol": 1e-11,
-        "nl_convergence_tol_res": 1e-11,
+        "nl_max_iterations": 50,
+        # The increment stalls at ~1e-9 (round-off level for variables of magnitude
+        # ~1e4), while the residual converges to ~1e-14. Before the merge this test
+        # silently ran on a non-converged state; now a failed solve raises.
+        "nl_convergence_inc_atol": 1e-8,
+        "nl_convergence_res_atol": 1e-11,
         "progressbars": False,
     }
 

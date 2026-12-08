@@ -77,7 +77,7 @@ class EnthalpyTemperatureRelation(EquationMixin):
         else:
             equ.set_name("local_fluid_enthalpy_constraint")
 
-        self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+        self.equation_system.set_equation(equ)
 
 
 class UnifiedPhaseEquilibriumEquations(pp.PorePyModel):
@@ -211,7 +211,11 @@ class UnifiedPhaseEquilibriumEquations(pp.PorePyModel):
         )
 
         minimum = lambda x, y: pp.ad.maximum(-x, -y)
-        ssmin = pp.ad.Function(minimum, "semi-smooth-minimum")
+        ssmin = pp.ad.Function(
+            minimum,
+            "semi-smooth-minimum",
+            pp.ad.OperatorSpace.from_domains(subdomains),
+        )
 
         equ = ssmin(phase.fraction(subdomains), unity)
         equ.set_name(f"semismooth_complementary_condition_{phase.name}")
@@ -407,7 +411,7 @@ class Unified_pT_Equilibrium(UnifiedPhaseEquilibriumEquations):
             # skipping reference component according to unified assumptions
             if comp != self.fluid.reference_component:
                 equ = self.mass_constraint_for_component(comp, subdomains)
-                self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+                self.equation_system.set_equation(equ)
 
         # isofugacity constraints
         rphase = self.fluid.reference_phase
@@ -417,12 +421,12 @@ class Unified_pT_Equilibrium(UnifiedPhaseEquilibriumEquations):
                     equ = self.isofugacity_constraint_for_component_in_phase(
                         comp, phase, subdomains
                     )
-                    self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+                    self.equation_system.set_equation(equ)
 
         # complementarity conditions
         for phase in self.fluid.phases:
             equ = self.complementarity_condition_for_phase(phase, subdomains)
-            self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+            self.equation_system.set_equation(equ)
 
 
 class Unified_ph_Equilibrium(Unified_pT_Equilibrium):
@@ -445,7 +449,7 @@ class Unified_ph_Equilibrium(Unified_pT_Equilibrium):
         super().set_equations()  # type:ignore[safe-super]
         subdomains = self.mdg.subdomains()
         equ = self.mixture_enthalpy_constraint(subdomains)
-        self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+        self.equation_system.set_equation(equ)
 
 
 class Unified_vh_Equilibrium(Unified_ph_Equilibrium):
@@ -468,12 +472,12 @@ class Unified_vh_Equilibrium(Unified_ph_Equilibrium):
         super().set_equations()  # type:ignore[safe-super]
         subdomains = self.mdg.subdomains()
         equ = self.mixture_volume_constraint(subdomains)
-        self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+        self.equation_system.set_equation(equ)
 
         for phase in self.fluid.phases:
             if phase != self.fluid.reference_phase:
                 equ = self.mass_constraint_for_phase(phase, subdomains)
-                self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+                self.equation_system.set_equation(equ)
 
 
 class UnifiedChemicalEquilibriumEquations(pp.PorePyModel):

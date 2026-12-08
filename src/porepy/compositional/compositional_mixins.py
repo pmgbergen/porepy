@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Sequence, cast, List, Tuple, Optional, Literal
 
+import numpy as np
 import porepy as pp
 
 
@@ -1201,7 +1202,9 @@ class CompositionalVariables(pp.VariableMixin, _MixtureDOFHandler):
 
             def fraction(domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
                 maximum = pp.ad.Function(
-                    pp.ad.maximum, "solid_fraction_positive_part"
+                    pp.ad.maximum,
+                    "solid_fraction_positive_part",
+                    pp.ad.OperatorSpace.from_domains(domains),
                 )
                 zero = pp.ad.Scalar(0.0)
                 eps = pp.ad.Scalar(1e-12)
@@ -2322,6 +2325,17 @@ class ChemicalSystem(FluidMixin):
         self.element_names = []
         self.formula_matrix = None
         self.element_objects = []
+        # NOTE: The fluid, the formula matrix and the reactions are built in
+        # :meth:`create_fluid`, which ``SolutionStrategy.set_materials`` calls.
+
+    def create_fluid(self) -> None:
+        """Create the fluid, then attach elements, formula matrix and reactions.
+
+        Extends :meth:`FluidMixin.create_fluid`. Doing this here (instead of in
+        ``__init__``) means ``SolutionStrategy.set_materials`` can keep calling
+        ``create_fluid`` unconditionally, as in upstream PorePy.
+        """
+        super().create_fluid()
         self.print_formula_matrix()
         reactions = self.get_reactions()
         self.set_reactions(reactions)
@@ -3208,12 +3222,28 @@ class ReactionRatesKineticFromExperiment:
                             c_Li_bulk=self.molar_bulk_concentration(comp,domains)
                     phi=self.porosity(domains)
 
-                    f_max = pp.ad.Function(pp.ad.maximum, "maximum_function")
+                    f_max = pp.ad.Function(
+                        pp.ad.maximum,
+                        "maximum_function",
+                        pp.ad.OperatorSpace.from_domains(domains),
+                    )
 
 
                     driving_force= f_max(pp.ad.Scalar(0.0), phi * pp.ad.Scalar(Ceq) - c_Li_bulk)
-                    mineral_mask = (s_Li0_bulk > 0.0).astype(float)
-                    s_Li0_safe = np.where(s_Li0_bulk > 0.0, s_Li0_bulk, 1.0)
+                    # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    mineral_mask = pp.ad.DenseArray(
+                        (s_Li0_bulk > 0.0).astype(float),
+                        "mineral_mask",
+                        source=mask_space,
+                        target=mask_space,
+                    )
+                    s_Li0_safe = pp.ad.DenseArray(
+                        np.where(s_Li0_bulk > 0.0, s_Li0_bulk, 1.0),
+                        "initial_inventory_safe",
+                        source=mask_space,
+                        target=mask_space,
+                    )
                     r = pp.ad.Scalar(k_0) * driving_force * s_Li_bulk / s_Li0_safe * mineral_mask
                     return r
 
@@ -3319,12 +3349,28 @@ class ReactionRatesKineticFromExperimentReleaseFraction:
                             c_Li_bulk=self.molar_bulk_concentration(comp,domains)
                     phi=self.porosity(domains)
 
-                    f_max = pp.ad.Function(pp.ad.maximum, "maximum_function")
+                    f_max = pp.ad.Function(
+                        pp.ad.maximum,
+                        "maximum_function",
+                        pp.ad.OperatorSpace.from_domains(domains),
+                    )
 
 
                     driving_force= f_max(pp.ad.Scalar(0.0), pp.ad.Scalar(f_rel) * s_Li0_bulk - c_Li_bulk)
-                    mineral_mask = (s_Li0_bulk > 0.0).astype(float)
-                    s_Li0_safe = np.where(s_Li0_bulk > 0.0, s_Li0_bulk, 1.0)
+                    # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    mineral_mask = pp.ad.DenseArray(
+                        (s_Li0_bulk > 0.0).astype(float),
+                        "mineral_mask",
+                        source=mask_space,
+                        target=mask_space,
+                    )
+                    s_Li0_safe = pp.ad.DenseArray(
+                        np.where(s_Li0_bulk > 0.0, s_Li0_bulk, 1.0),
+                        "initial_inventory_safe",
+                        source=mask_space,
+                        target=mask_space,
+                    )
                     r = pp.ad.Scalar(k_0) * driving_force * s_Li_bulk / s_Li0_safe * mineral_mask
                     return r
 
@@ -3484,7 +3530,11 @@ class ReactionRatesKineticFromExperimentLimitedInventory:
                                     xi0_Lif=self.ic_values_partial_fraction_wrap(comp, phase, domains)
                     phi=self.porosity(domains)
 
-                    f_max = pp.ad.Function(pp.ad.maximum, "maximum_function")
+                    f_max = pp.ad.Function(
+                        pp.ad.maximum,
+                        "maximum_function",
+                        pp.ad.OperatorSpace.from_domains(domains),
+                    )
 
 # xi_Li = c_Li / c_ref = 27 / 55337 ≈ 4.88e-4, where c_ref is the reference molar density at 1035 kg/m^3
 
@@ -3497,7 +3547,14 @@ class ReactionRatesKineticFromExperimentLimitedInventory:
                         pp.ad.Scalar(0.0),
                         s_Li_bulk - s_Li0_bulk_ad * xi_Lif / xi0_Lif_safe_ad,
                     )
-                    mineral_mask = (s_Li0_bulk > 0.0).astype(float)
+                    # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    mineral_mask = pp.ad.DenseArray(
+                        (s_Li0_bulk > 0.0).astype(float),
+                        "mineral_mask",
+                        source=mask_space,
+                        target=mask_space,
+                    )
                     r = pp.ad.Scalar(k_0) * driving_force * mineral_mask
                     return r
 
@@ -3656,7 +3713,11 @@ class ReactionRatesKineticFromExperimentLimitedInventoryWithDissolutionModel(Rea
                                     xi0_Lif=self.ic_values_partial_fraction_wrap(comp, phase, domains)
                     phi=self.porosity(domains)
 
-                    f_max = pp.ad.Function(pp.ad.maximum, "maximum_function")
+                    f_max = pp.ad.Function(
+                        pp.ad.maximum,
+                        "maximum_function",
+                        pp.ad.OperatorSpace.from_domains(domains),
+                    )
 
 # xi_Li = c_Li / c_ref = 27 / 55337 ≈ 4.88e-4, where c_ref is the reference molar density at 1035 kg/m^3
 
@@ -3669,7 +3730,14 @@ class ReactionRatesKineticFromExperimentLimitedInventoryWithDissolutionModel(Rea
                         pp.ad.Scalar(0.0),
                         1.0 -  xi_Lif / xi0_Lif_safe_ad,
                     )
-                    mineral_mask = (s_Li0_bulk > 0.0).astype(float)
+                    # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    mineral_mask = pp.ad.DenseArray(
+                        (s_Li0_bulk > 0.0).astype(float),
+                        "mineral_mask",
+                        source=mask_space,
+                        target=mask_space,
+                    )
                     r = pp.ad.Scalar(k_0) * s_Li_bulk*driving_force * mineral_mask
                     return r
 
@@ -3773,7 +3841,11 @@ class ReactionRatesKineticFromExperimentBookkeeping(ReactionRatesKineticFromExpe
                                 if phase.state == PhysicalState.liquid:
                                     xi_Xf=phase.partial_fraction_of[comp](domains)
                                     xi0_Xf=self.ic_values_partial_fraction_wrap(comp, phase, domains)
-                    f_max = pp.ad.Function(pp.ad.maximum, "maximum_function")
+                    f_max = pp.ad.Function(
+                        pp.ad.maximum,
+                        "maximum_function",
+                        pp.ad.OperatorSpace.from_domains(domains),
+                    )
 
                     # xi_Li = c_Li / c_ref = 27 / 54775 ≈ 4.93e-4, where c_ref is the reference molar density at 1035 kg/m^3
                     # xi_X = c_X / c_ref = 27 / 54775 ≈ 4.93e-4, where c_ref is the reference molar density at 1035 kg/m^3
@@ -3789,7 +3861,14 @@ class ReactionRatesKineticFromExperimentBookkeeping(ReactionRatesKineticFromExpe
                         pp.ad.Scalar(0.0),
                         1.0 -  xi_Lif*xi_Xf / omega0,
                     )
-                    mineral_mask = (s_Li0_bulk > 0.0).astype(float)
+                    # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    mineral_mask = pp.ad.DenseArray(
+                        (s_Li0_bulk > 0.0).astype(float),
+                        "mineral_mask",
+                        source=mask_space,
+                        target=mask_space,
+                    )
                     r = pp.ad.Scalar(k_0) * s_Li_bulk*driving_force * mineral_mask
                     return r
 
@@ -3893,7 +3972,7 @@ class ModifiedSourceAsWells:
             else:
                 injection_terms.append(np.zeros(subdomain.num_cells, dtype=np.float64))
 
-        injection_sources = pp.wrap_as_dense_ad_array(np.hstack(injection_terms))
+        injection_sources = pp.wrap_as_dense_ad_array(np.hstack(injection_terms), grids=subdomains)
         external_sources = injection_sources * self.injection_density(subdomains,"molar")
 
         external_sources.set_name(f"component_source_{component.name}_injection_and_production_wells")
@@ -3905,7 +3984,7 @@ class ModifiedSourceAsWells:
             for phase in self.fluid.phases if component in phase.components
         ])
         mask_inj,mask_prod = self.global_well_masks(subdomains)
-        mask_prod_ad = pp.wrap_as_dense_ad_array(mask_prod.astype(float))
+        mask_prod_ad = pp.wrap_as_dense_ad_array(mask_prod.astype(float), grids=subdomains)
         production_source_terms = mask_prod_ad * pp.ad.Scalar(self.injection_and_production_rates("production"))* production_source_terms
         #external_sources += production_source_terms
         return external_sources
@@ -4133,9 +4212,9 @@ class ModifiedSourceAsWells:
             for phase in self.fluid.phases if phase.state != PhysicalState.solid
         ])
         mask_inj,mask_prod = self.global_well_masks(subdomains)
-        mask_prod_ad = pp.wrap_as_dense_ad_array(mask_prod.astype(float))
+        mask_prod_ad = pp.wrap_as_dense_ad_array(mask_prod.astype(float), grids=subdomains)
         production_source_terms = mask_prod_ad * pp.ad.Scalar(self.injection_and_production_rates("production"))* production_source_terms
-        mask_inj_ad= pp.wrap_as_dense_ad_array(mask_inj.astype(float))
+        mask_inj_ad= pp.wrap_as_dense_ad_array(mask_inj.astype(float), grids=subdomains)
         injected_temperature=self.params.get("injected_temperature", 300)
         injected_enthalpy= self.fluid.reference_component.specific_heat_capacity * (injected_temperature - self.reference_variable_values.temperature)
         injection_source_terms = mask_inj_ad * pp.ad.Scalar(self.injection_and_production_rates("injection")*injected_enthalpy) * self.injection_density(subdomains,"mass")
@@ -4276,7 +4355,11 @@ class ModifiedSourceAsWells:
         T_ref = self.reference_variable_values.temperature
         alpha = self.fluid_thermal_expansion(grids)
 
-        exp = pp.ad.Function(pp.ad.exp, "density_exponential")
+        exp = pp.ad.Function(
+            pp.ad.exp,
+            "density_exponential",
+            pp.ad.OperatorSpace.from_domains(grids),
+        )
         temperature_factor = exp(
             pp.ad.Scalar(-1.0) * alpha * pp.ad.Scalar(injected_temperature - T_ref)
         )
@@ -4370,10 +4453,10 @@ class PointWellModel:
 
         if injection_wells:
             T_constraint = self.temperature_constraint_at_injection_wells(injection_wells)
-            self.equation_system.set_equation(T_constraint, injection_wells, {"cells": 1})
+            self.equation_system.set_equation(T_constraint)
         if production_wells:
             p_constraint = self.pressure_constraint_at_production_wells(production_wells)
-            self.equation_system.set_equation(p_constraint, production_wells, {"cells": 1})
+            self.equation_system.set_equation(p_constraint)
 
 
     def pressure_constraint_at_production_wells(
@@ -4398,6 +4481,7 @@ class PointWellModel:
                 ]
             ),
             name="production_pressure",
+            grids=subdomains,
         )
 
         pressure_constraint_production = self.pressure(subdomains) - p_production
@@ -4417,6 +4501,7 @@ class PointWellModel:
                 ]
             ),
             name="injection_temperature",
+            grids=subdomains,
         )
 
         temperature_constraint_injection = self.temperature(subdomains) - T_injection
@@ -4458,9 +4543,9 @@ class PointWellModel:
                 )
 
         if injected_mass:
-            source = pp.wrap_as_dense_ad_array(np.hstack(injected_mass))
+            source = pp.wrap_as_dense_ad_array(np.hstack(injected_mass), grids=subdomains)
         else:
-            source = pp.wrap_as_dense_ad_array(np.zeros((0,)))
+            source = pp.wrap_as_dense_ad_array(np.zeros((0,)), grids=subdomains)
 
         source *= self.injection_density(subdomains,"molar")
         source.set_name(f"injected_{component.name}_mass")
@@ -4660,7 +4745,7 @@ class PointWellModel:
 
             injection_terms.append(np.zeros(subdomain.num_cells, dtype=np.float64))
 
-        source = pp.wrap_as_dense_ad_array(np.hstack(injection_terms))
+        source = pp.wrap_as_dense_ad_array(np.hstack(injection_terms), grids=subdomains)
 
         injection_wells, _ = self._filter_wells(subdomains, "injection")
         production_wells, _ = self._filter_wells(subdomains, "production")
@@ -4824,7 +4909,11 @@ class PointWellModel:
         T_ref = self.reference_variable_values.temperature
         alpha = self.fluid_thermal_expansion(grids)
 
-        exp = pp.ad.Function(pp.ad.exp, "density_exponential")
+        exp = pp.ad.Function(
+            pp.ad.exp,
+            "density_exponential",
+            pp.ad.OperatorSpace.from_domains(grids),
+        )
         temperature_factor = exp(
             pp.ad.Scalar(-1.0) * alpha * pp.ad.Scalar(injected_temperature - T_ref)
         )

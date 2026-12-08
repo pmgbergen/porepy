@@ -48,7 +48,9 @@ class FluidPoreInteraction(ModelConfig):
     def aperture(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
         a = super().aperture(subdomains)
 
-        jump_factor = pp.ad.Function(self.a_jump, "a_jump")(self.ad_time)
+        jump_factor = pp.ad.Function(
+            self.a_jump, "a_jump", pp.ad.OperatorSpace.scalar()
+        )(self.ad_time)
 
         sds_w_jump = [sd for sd in subdomains if 0 < sd.dim < self.nd]
         sds_wo_jump = [sd for sd in subdomains if sd not in sds_w_jump]
@@ -329,9 +331,9 @@ class AdjustedPointWellModel(ModelConfig):
         production_wells, _ = self._filter_wells(subdomains, "production")
 
         p_constraint = self.pressure_constraint_at_production_wells(production_wells)
-        self.equation_system.set_equation(p_constraint, production_wells, {"cells": 1})
+        self.equation_system.set_equation(p_constraint)
         T_constraint = self.temperature_constraint_at_injection_wells(injection_wells)
-        self.equation_system.set_equation(T_constraint, injection_wells, {"cells": 1})
+        self.equation_system.set_equation(T_constraint)
 
     def pressure_constraint_at_production_wells(
         self, subdomains: list[pp.Grid]

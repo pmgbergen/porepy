@@ -251,7 +251,7 @@ def get_default_convergence_criteria(
     """Returns the default convergence criteria for the CFLE setup."""
 
     return {
-        "max_iterations": int(max_iterations),
+        "nl_max_iterations": int(max_iterations),
         "nl_convergence_criteria": {
             "inc_abs": pp.IncrementBasedAbsoluteCriterion(
                 tol=atol_inc, metric=pp.VariableBasedLebesgueMetric(model)

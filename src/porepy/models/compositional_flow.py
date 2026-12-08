@@ -116,22 +116,26 @@ logger = logging.getLogger(__name__)
 
 
 def _fischer_burmeister(
-    var_0: np.ndarray | pp.ad.AdArray,
-    var_1: np.ndarray | pp.ad.AdArray,
-) -> np.ndarray | pp.ad.AdArray:
+    var_0: np.ndarray | pp.ad.AdArrayBase,
+    var_1: np.ndarray | pp.ad.AdArrayBase,
+) -> np.ndarray | pp.ad.SparseJacAdArray:
     """Evaluate the Fischer-Burmeister function with a finite derivative at zero.
 
     At ``(0, 0)``, the function is not differentiable. For the semi-smooth Newton
     method, we select ``(-1, -1)`` from its generalized Jacobian.
+
+    Both sparse and diagonal Ad arrays are accepted (see
+    :class:`~porepy.numerics.ad.ad_array.AdArrayBase`); the result is always a
+    :class:`~porepy.numerics.ad.ad_array.SparseJacAdArray`.
     """
-    value_0 = var_0.val if isinstance(var_0, pp.ad.AdArray) else var_0
-    value_1 = var_1.val if isinstance(var_1, pp.ad.AdArray) else var_1
+    is_ad_0 = isinstance(var_0, pp.ad.AdArrayBase)
+    is_ad_1 = isinstance(var_1, pp.ad.AdArrayBase)
+    value_0 = var_0.val if is_ad_0 else var_0
+    value_1 = var_1.val if is_ad_1 else var_1
     norm = np.sqrt(value_0**2 + value_1**2)
     value = norm - value_0 - value_1
 
-    if not isinstance(var_0, pp.ad.AdArray) and not isinstance(
-        var_1, pp.ad.AdArray
-    ):
+    if not is_ad_0 and not is_ad_1:
         return value
 
     derivative_0 = -np.ones_like(norm, dtype=float)
@@ -140,15 +144,15 @@ def _fischer_burmeister(
     derivative_0[nonzero] += value_0[nonzero] / norm[nonzero]
     derivative_1[nonzero] += value_1[nonzero] / norm[nonzero]
 
-    ad_var = var_0 if isinstance(var_0, pp.ad.AdArray) else var_1
-    assert isinstance(ad_var, pp.ad.AdArray)
-    jacobian = sps.csr_matrix(ad_var.jac.shape)
-    if isinstance(var_0, pp.ad.AdArray):
-        jacobian += sps.diags(derivative_0) @ var_0.jac
-    if isinstance(var_1, pp.ad.AdArray):
-        jacobian += sps.diags(derivative_1) @ var_1.jac
+    ad_var = var_0 if is_ad_0 else var_1
+    assert isinstance(ad_var, pp.ad.AdArrayBase)
+    jacobian = sps.csr_matrix(ad_var.sparse_jac.shape)
+    if is_ad_0:
+        jacobian += sps.diags(derivative_0) @ var_0.sparse_jac
+    if is_ad_1:
+        jacobian += sps.diags(derivative_1) @ var_1.sparse_jac
 
-    return pp.ad.AdArray(value, jacobian)
+    return pp.ad.SparseJacAdArray(value, jacobian)
 
 
 def update_phase_properties(
@@ -1093,13 +1097,13 @@ class EquationsChemical(EquationMixin):
                         equ.set_name(
                             f"partial_fraction_equation_{component.name}_{phase.name}"
                         )
-                        self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+                        self.equation_system.set_equation(equ)
 
         # set the relation between temperature and enthalpy
         #applicable for the case where both temperature and enthalpy are variables
         if hasattr(self, "temperature") and hasattr(self, "enthalpy"):
             equ = self.mixture_enthalpy_constraint(subdomains)
-            self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+            self.equation_system.set_equation(equ)
 
         if hasattr(self,"reactions") and self.reactions:
             for reaction in self.reactions:
@@ -1143,12 +1147,14 @@ class EquationsChemical(EquationMixin):
                         f"initial_{corresponding_mineral.name}_saturation_scale",
                     )
                     fischer_burmeister = pp.ad.Function(
-                        _fischer_burmeister, "fischer_burmeister"
+                        _fischer_burmeister,
+                        "fischer_burmeister",
+                        pp.ad.OperatorSpace.from_domains(subdomains),
                     )
                     equ = fischer_burmeister(part1, part2)
 
                     equ.set_name(f"actual_reaction_rate_{reaction.name}")
-                    self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+                    self.equation_system.set_equation(equ)
 
         # set the equation for mineral saturation
         """
@@ -1159,7 +1165,7 @@ class EquationsChemical(EquationMixin):
                 comp.molar_volume
             ) / pp.ad.Scalar(self.solid.total_porosity)
             equ.set_name(f"mineral_saturation_equation_{comp.name}")
-            self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+            self.equation_system.set_equation(equ)
             
             # set the time derivative for mineral saturation
             dt_operator = pp.ad.time_derivatives.dt
@@ -1168,7 +1174,7 @@ class EquationsChemical(EquationMixin):
                 comp.mineral_saturation(subdomains), time_step
             ) - comp.reactive_source(subdomains)
             equ.set_name(f"mineral_saturation_time_derivative_{comp.name}")
-            self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+            self.equation_system.set_equation(equ)
             """
 
 
@@ -1237,7 +1243,7 @@ class EquationsChemicalWithoutEnergy(EquationMixin):
                         equ.set_name(
                             f"partial_fraction_equation_{component.name}_{phase.name}"
                         )
-                        self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+                        self.equation_system.set_equation(equ)
 
         # set the equation for mineral saturation
         """
@@ -1248,7 +1254,7 @@ class EquationsChemicalWithoutEnergy(EquationMixin):
                 comp.molar_volume
             ) / pp.ad.Scalar(self.solid.total_porosity)
             equ.set_name(f"mineral_saturation_equation_{comp.name}")
-            self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+            self.equation_system.set_equation(equ)
             # set the time derivative for mineral saturation
             dt_operator = pp.ad.time_derivatives.dt
             time_step = self.ad_time_step
@@ -1256,7 +1262,7 @@ class EquationsChemicalWithoutEnergy(EquationMixin):
                 comp.mineral_saturation(subdomains), time_step
             ) - comp.reactive_source(subdomains)
             equ.set_name(f"mineral_saturation_time_derivative_{comp.name}")
-            self.equation_system.set_equation(equ, subdomains, {"cells": 1})
+            self.equation_system.set_equation(equ)
             """
 
 
@@ -2979,7 +2985,7 @@ class ElementMassBalanceEquations(pp.BalanceEquation):
                 and self.fluid.enable_chemical_equilibrium
             ):
                 sd_eq = self.element_mass_balance_equation(element, subdomains)
-                self.equation_system.set_equation(sd_eq, subdomains, {"cells": 1})
+                self.equation_system.set_equation(sd_eq)
 
     def element_mass_balance_equation(
         self, element: pp.Element, subdomains: list[pp.Grid]
