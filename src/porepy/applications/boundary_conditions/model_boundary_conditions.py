@@ -493,14 +493,23 @@ class GravityMagnitude:
 class LithostaticBoundaryStressValues(GravityMagnitude):
     """Boundary conditions for the mechanics with lithostatic stress on all boundaries.
 
-    Neumann boundary conditions are defined on all boundaries. Zero stress is assumed at
-    time zero. This corresponds to an initial stress-free state, and presumably to zero
-    initial displacement as well. For positive times, lithostatic stress is applied
-    according to the depth of the boundary faces. The principal stresses are assumed to
-    align with the coordinate axes, and the relative magnitudes can be adjusted through
-    the parameter "lithostatic_stress_multipliers", which should be an array of three
-    values. The default is an array of ones, corresponding to equal stresses in all
-    directions.
+    Neumann boundary conditions are defined on all boundaries. Lithostatic stress is
+    applied according to the depth of the boundary faces at all times. The principal
+    stresses are assumed to align with the coordinate axes, and the relative magnitudes
+    can be adjusted through the parameter "lithostatic_stress_multipliers", which should
+    be an array of three values. The default is an array of ones, corresponding to equal
+    stresses in all directions.
+
+    Note:
+        The class is intended for simulations with an initialization phase, during which
+        the system is brought to equilibrium under the lithostatic load before the
+        simulation proper starts. Combined with e.g. zero initial displacement, the
+        initial state is not in mechanical equilibrium, and the transient of the
+        initialization phase carries no physical meaning. Applying the load also at the
+        initial time avoids a jump in the boundary contribution to the time derivative
+        of the displacement divergence in the first time step, and thus an artificial
+        pressure response which the initialization phase would otherwise have to
+        dissipate.
 
     """
 
@@ -516,8 +525,6 @@ class LithostaticBoundaryStressValues(GravityMagnitude):
     """Function to compute gravity force."""
     domain_boundary_sides: Callable[[pp.GridLike], pp.domain.DomainSides]
     """Function returning the domain boundary sides of a given grid."""
-    time_manager: pp.TimeManager
-    """Time manager associated with the model."""
 
     @property
     def lithostatic_stress_offset(self) -> np.ndarray:
@@ -560,9 +567,6 @@ class LithostaticBoundaryStressValues(GravityMagnitude):
         """
         # Initialize array for stress values.
         values = np.zeros((self.nd, boundary_grid.num_cells))
-        # Assume zero initial stress state.
-        if self.time_manager.is_at_initial_time():
-            return values.ravel("F")
 
         gravity = self.gravity_force_magnitude("bulk")
         # Multiply with lithostatic stress multipliers, which can be used to set
