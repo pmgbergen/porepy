@@ -16,14 +16,15 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1852: MAINT: Apply lithostatic stress also at initial time.
 PR 1848: SPEED: Vectorized Grid.cell_diameters, removing the loop over cells.
 PR 1844: MAINT: Minor changes related to release of version 1.14.
 PR 1843: MAINT: Improved documentation, typing fixes. Cleanup after the DiagonalJacAdArray project.
 PR 1841: First partial replace of assert np.allclose in tests
-PR 1840: BLD: Use Pypardiso in all GH actions. 
+PR 1840: BLD: Use Pypardiso in all GH actions.
 PR 1839: CI: GH Actions workflow for automatic testing of downstream repositories.
 PR 1836: TST: Add tests for arithmetics of DiagonalJacAdArray class.
-PR 1835: MAINT: Refactor test of arithmetic test of Ad operators. 
+PR 1835: MAINT: Refactor test of arithmetic test of Ad operators.
 PR 1834: MAINT: Move arithmetic test of Ad operators to a dedicated module.
 PR 1828: MAINT: Rename AdArray -> SparseJacAdArray to better reflect the difference with DiagonalJacAdArray.
 PR 1826: MAINT: Sanity checks for arithmetic operations with DiagonalAdArrays.
@@ -69,6 +70,8 @@ PR 1748: Refactor time-step control with interval-based scheduling and extensibl
     constraints, including nonlinear-iteration and Courant-number constraints.
 
 ### Breaking changes
+PR 1852: MAINT: Apply lithostatic stress at initial time. Breaks code using
+    LithostaticBoundaryStressValues and relying on compaction from an unstressed state.
 PR 1828: The class AdArray, used in forward-mode Ad, has been renamed SparseJacAdArray. Any
     production code which constructs objects of this class explicitly must be updated.
     There are no functional changes to the class.
