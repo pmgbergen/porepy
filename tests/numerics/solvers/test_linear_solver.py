@@ -72,7 +72,7 @@ def test_linear_solver_direct(case: str, backend: str):
     assert mat is not None
     if case == "nonsingular":
         assert status.is_success()
-        assert np.allclose(mat @ sol - rhs, 0, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(mat @ sol - rhs, 0, rtol=0, atol=1e-10)
     elif case == "singular":
         # Returned array can have anything inside, but with the right shape and dtype.
         assert sol.shape == rhs.shape
