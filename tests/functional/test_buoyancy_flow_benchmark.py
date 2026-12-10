@@ -29,10 +29,7 @@ from porepy.models.compositional_flow import (
     CompositionalFlowTemplate,
     CompositionalFractionalFlowTemplate,
 )
-from tests.functional.setups.buoyancy_flow_model import (
-    FullIterateCacheMixin,
-    SchurEliminationDirectSolver,
-)
+from tests.functional.setups.buoyancy_flow_model import SchurEliminationDirectSolver
 
 _DAY = 86400.0  # seconds
 
@@ -455,7 +452,6 @@ def _run_buoyancy_case(
         InitialConditions,
         BoundaryConditions,
         SecondaryEquations,
-        FullIterateCacheMixin,
         FlowTemplate,
     ):
         _total_iterations = 0  # Newton iterations accumulated over all time steps.

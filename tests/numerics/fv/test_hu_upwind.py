@@ -1,9 +1,9 @@
 """Tests for the two-direction hybrid upwind discretizations.
 
 Checks that each direction of :class:`~porepy.numerics.fv.upwind.HUpwind` matches the
-classic :class:`~porepy.numerics.fv.upwind.Upwind` under a mat-vec, that the sparsity
-pattern survives flow reversals, and that the coupling and AD wrappers expose both
-directions.
+classic :class:`~porepy.numerics.fv.upwind.Upwind` under a mat-vec, that
+re-discretization follows the current data, and that the coupling and AD wrappers
+expose both directions.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import numpy as np
 import scipy.sparse as sps
 
 import porepy as pp
-from porepy.numerics.fv.upwind import _single_point_upwind_matrices
 
 
 def _base_upwind_matrix(sd, flux, bc):
@@ -79,57 +78,43 @@ def test_hupwind_direction_independence():
     assert diff.nnz > 0
 
 
-def test_hupwind_fixed_sparsity_under_sign_flip():
-    """Flipping the flow direction leaves the sparsity pattern unchanged (data swaps).
-
-    Uses Neumann boundaries so the set of dropped (boundary-handled) faces does not
-    depend on the flow direction; then only the interior data may change, never the
-    structural pattern.
-    """
-    sd = _grid()
-    bc = pp.BoundaryCondition(sd, sd.get_boundary_faces(), "neu")
-    flux = np.linspace(-1.0, 1.0, sd.num_faces)
-
-    md_pos = _discretize_hupwind(sd, flux, flux, bc)
-    md_neg = _discretize_hupwind(sd, -flux, -flux, bc)
-    a = md_pos["transport_gamma"]
-    b = md_neg["transport_gamma"]
-    # Same structural pattern (indptr/indices), regardless of flow direction.
-    np.testing.assert_array_equal(a.indptr, b.indptr)
-    np.testing.assert_array_equal(a.indices, b.indices)
-
-
-def test_single_point_upwind_cache_tracks_boundary_types():
-    """A cached structure is discarded when the boundary types change.
-
-    Let the cache be built with Neumann conditions on all boundary faces. With the same
-    flux and Dirichlet conditions, the result must equal an uncached build.
-    """
+def test_hupwind_rediscretization_follows_boundary_types():
+    """Re-discretizing with new boundary types equals a build on a new data dict."""
     sd = _grid()
     faces = sd.get_boundary_faces()
-    bc_neu = pp.BoundaryCondition(sd, faces, "neu")
     bc_dir = pp.BoundaryCondition(sd, faces, "dir")
     flux = np.linspace(-1.0, 1.0, sd.num_faces)
 
-    cache: dict = {}
-    _single_point_upwind_matrices(sd, flux, bc_neu, 1, cache=cache)
-    cached = _single_point_upwind_matrices(sd, flux, bc_dir, 1, cache=cache)
-    fresh = _single_point_upwind_matrices(sd, flux, bc_dir, 1)
-    for a, b in zip(cached, fresh):
-        assert abs(a - b).max() == 0.0
+    data = pp.initialize_data(
+        {},
+        "hybrid_upwind",
+        {
+            "hybrid_gamma_flux": flux,
+            "hybrid_delta_flux": -flux,
+            "bc": pp.BoundaryCondition(sd, faces, "neu"),
+        },
+    )
+    discr = pp.HUpwind("hybrid_upwind")
+    discr.discretize(sd, data)
+    data[pp.PARAMETERS]["hybrid_upwind"]["bc"] = bc_dir
+    discr.discretize(sd, data)
+
+    md = data[pp.DISCRETIZATION_MATRICES]["hybrid_upwind"]
+    fresh = _discretize_hupwind(sd, flux, -flux, bc_dir)
+    for key, mat in fresh.items():
+        assert abs(md[key] - mat).max() == 0.0
 
 
-def test_single_point_upwind_matrices_zero_dim():
-    """The helper returns empty matrices on a 0d grid."""
+def test_hupwind_zero_dim():
+    """Both directions give empty matrices on a 0d grid."""
     sd = pp.PointGrid(np.zeros(3))
     sd.compute_geometry()
     bc = pp.BoundaryCondition(sd)
-    up, rhs_dir, rhs_neu = _single_point_upwind_matrices(
-        sd, np.zeros(sd.num_faces), bc, num_components=2
-    )
-    assert up.shape == (0, 2)
-    assert rhs_dir.shape == (0, 0)
-    assert rhs_neu.shape == (0, 0)
+    flux = np.zeros(sd.num_faces)
+    md = _discretize_hupwind(sd, flux, flux, bc)
+    for key in ("transport", "rhs_dir", "rhs_neu"):
+        for direction in ("gamma", "delta"):
+            assert md[f"{key}_{direction}"].shape[0] == 0
 
 
 def test_hupwind_num_components_block_structure():
@@ -185,30 +170,38 @@ def test_hupwind_coupling_builds_both_directions():
     np.testing.assert_allclose(g + d, np.ones(intf.num_cells))
 
 
-def test_coupling_geometry_cache_tracks_primary_grid():
-    """The coupling geometry is rebuilt when the primary cell-face map is replaced.
+def test_upwind_coupling_rediscretization_keeps_earlier_matrices():
+    """Re-discretizing after a flow reversal stores new matrices and leaves the
+    earlier ones unchanged.
 
-    Let the cache be built for a primary grid. After a new ``cell_faces`` object is
-    assigned, the cached trace must not be reused.
     """
-    from porepy.numerics.fv.upwind import _coupling_geometry_cache
-
     mdg, _ = pp.mdg_library.square_with_orthogonal_fractures(
         "cartesian",
         {"cell_size": 0.5},
         fracture_indices=[1],
     )
     intf = mdg.interfaces(codim=1)[0]
-    sd_primary, _ = mdg.interface_to_subdomain_pair(intf)
-    data_intf: dict = {}
+    sd_primary, sd_secondary = mdg.interface_to_subdomain_pair(intf)
+    data_primary = mdg.subdomain_data(sd_primary)
+    data_secondary = mdg.subdomain_data(sd_secondary)
+    data_intf = mdg.interface_data(intf)
 
-    first = _coupling_geometry_cache(data_intf, "cache", "kw", sd_primary, intf)
-    assert _coupling_geometry_cache(data_intf, "cache", "kw", sd_primary, intf) is first
+    discr = pp.UpwindCoupling("mass")
+    flux = np.ones(intf.num_cells)
+    pp.initialize_data(data_intf, "mass", {discr._flux_array_key: flux})
+    discr.discretize(
+        sd_primary, sd_secondary, intf, data_primary, data_secondary, data_intf
+    )
+    md = data_intf[pp.DISCRETIZATION_MATRICES]["mass"]
+    first = md[discr.upwind_primary_matrix_key]
 
-    sd_primary.cell_faces = sd_primary.cell_faces.copy()
-    second = _coupling_geometry_cache(data_intf, "cache", "kw", sd_primary, intf)
-    assert second is not first
-    assert second["trace"] is not first["trace"]
+    data_intf[pp.PARAMETERS]["mass"][discr._flux_array_key] = -flux
+    discr.discretize(
+        sd_primary, sd_secondary, intf, data_primary, data_secondary, data_intf
+    )
+    second = md[discr.upwind_primary_matrix_key]
+    np.testing.assert_array_equal(first.diagonal(), np.ones(intf.num_cells))
+    np.testing.assert_array_equal(second.diagonal(), np.zeros(intf.num_cells))
 
 
 def test_hupwind_ad_wrappers_expose_directions():

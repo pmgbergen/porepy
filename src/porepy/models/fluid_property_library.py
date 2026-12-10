@@ -315,7 +315,6 @@ class FluidMobility(pp.PorePyModel):
         """
         return pp.ad.UpwindCouplingAd(self.mobility_keyword, interfaces)
 
-    @pp.ad.cached_method
     def _phase_mass_mobility(
         self, phase: pp.Phase, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -325,7 +324,6 @@ class FluidMobility(pp.PorePyModel):
         m.set_name(f"phase_mass_mobility_{phase.name}")
         return m
 
-    @pp.ad.cached_method
     def total_mass_mobility(self, domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
         r"""Total mass mobility of the fluid mixture is given by
 
@@ -354,7 +352,6 @@ class FluidMobility(pp.PorePyModel):
         )
         return mobility
 
-    @pp.ad.cached_method
     def phase_mobility(
         self, phase: pp.Phase, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -393,7 +390,6 @@ class FluidMobility(pp.PorePyModel):
         mobility.set_name(f"phase_mobility_{phase.name}")
         return mobility
 
-    @pp.ad.cached_method
     def component_mass_mobility(
         self, component: pp.Component, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -444,7 +440,6 @@ class FluidMobility(pp.PorePyModel):
         mobility.set_name(f"component_mass_mobility_{component.name}")
         return mobility
 
-    @pp.ad.cached_method
     def fractional_component_mass_mobility(
         self, component: pp.Component, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -474,7 +469,6 @@ class FluidMobility(pp.PorePyModel):
         frac_mob.set_name(f"fractional_component_mass_mobility_{component.name}")
         return frac_mob
 
-    @pp.ad.cached_method
     def fractional_phase_mass_mobility(
         self, phase: pp.Phase, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -683,7 +677,6 @@ class FluidBuoyancy(pp.PorePyModel):
         """Discretization/parameter keyword for the pair's hybrid upwind."""
         return "hybrid_upwind_" + gamma.name + "_" + delta.name
 
-    @pp.ad.cached_method
     def hybrid_upwind_discretization(
         self, gamma: pp.Phase, delta: pp.Phase, subdomains: list[pp.Grid]
     ) -> pp.ad.HUpwindAd:
@@ -705,7 +698,6 @@ class FluidBuoyancy(pp.PorePyModel):
         """
         return pp.ad.HUpwindAd(self.hybrid_upwind_key(gamma, delta), subdomains)
 
-    @pp.ad.cached_method
     def hybrid_interface_upwind_discretization(
         self, gamma: pp.Phase, delta: pp.Phase, interfaces: list[pp.MortarGrid]
     ) -> pp.ad.HUpwindCouplingAd:
@@ -717,7 +709,6 @@ class FluidBuoyancy(pp.PorePyModel):
         """
         return pp.ad.HUpwindCouplingAd(self.hybrid_upwind_key(gamma, delta), interfaces)
 
-    @pp.ad.cached_method
     def fractionally_weighted_density(
         self, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -742,7 +733,6 @@ class FluidBuoyancy(pp.PorePyModel):
         overall_rho.set_name("fractionally_weighted_density")
         return overall_rho
 
-    @pp.ad.cached_method
     def gravity_field(self, subdomains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
         """Return gravity magnitude.
 
@@ -760,7 +750,6 @@ class FluidBuoyancy(pp.PorePyModel):
         gravity_field.set_name("gravity_field")
         return gravity_field
 
-    @pp.ad.cached_method
     def gravity_force(
         self,
         subdomains: Union[list[pp.Grid], list[pp.MortarGrid]],
@@ -918,7 +907,6 @@ class FluidBuoyancy(pp.PorePyModel):
         w_flux.set_name("interface_density_driven_flux_" + density_metric.name)
         return w_flux
 
-    @pp.ad.cached_method
     def pair_density_driven_flux(
         self, gamma: pp.Phase, delta: pp.Phase, subdomains: list[pp.Grid]
     ) -> pp.ad.Operator:
@@ -939,7 +927,6 @@ class FluidBuoyancy(pp.PorePyModel):
             subdomains, gamma.density(subdomains) - delta.density(subdomains)
         )
 
-    @pp.ad.cached_method
     def pair_interface_density_driven_flux(
         self, gamma: pp.Phase, delta: pp.Phase, interfaces: list[pp.MortarGrid]
     ) -> pp.ad.Operator:
@@ -956,7 +943,6 @@ class FluidBuoyancy(pp.PorePyModel):
             interfaces, gamma.density(subdomains) - delta.density(subdomains)
         )
 
-    @pp.ad.cached_method
     def _passive_background_split(
         self, gamma: pp.Phase, delta: pp.Phase, domains: list[pp.Grid]
     ) -> tuple[pp.ad.Operator | None, pp.ad.Operator | None]:
@@ -1111,7 +1097,6 @@ class FluidBuoyancy(pp.PorePyModel):
             gamma_interface * delta_interface / lambda_interface_upwind
         ) * intf_w_flux_gamma_delta
 
-    @pp.ad.cached_method
     def _entity_buoyancy_pair_common(
         self, gamma: pp.Phase, delta: pp.Phase, domains: list[pp.Grid]
     ) -> _PairBuoyancyTerms:
@@ -1214,8 +1199,7 @@ class FluidBuoyancy(pp.PorePyModel):
         interfaces = self.subdomains_to_interfaces(domains, [1])
 
         if len(interfaces) != 0:
-            # The coupling and the projections are cached and shared with the jump (and
-            # across advected quantities); see _interface_pair_common /
+            # Interface terms of the pair; see _interface_pair_common and
             # _interface_pair_coupling.
             flux_projection = self._interface_pair_common(
                 gamma, delta, domains
@@ -1262,8 +1246,7 @@ class FluidBuoyancy(pp.PorePyModel):
 
         interfaces = self.subdomains_to_interfaces(domains, [1])
         if len(interfaces) != 0:
-            # The coupling and the projections are cached and shared with the flux (and
-            # across advected quantities); see _interface_pair_common /
+            # Interface terms of the pair; see _interface_pair_common and
             # _interface_pair_coupling.
             jump_projection = self._interface_pair_common(
                 gamma, delta, domains
@@ -1275,7 +1258,6 @@ class FluidBuoyancy(pp.PorePyModel):
             b_flux_jumps.append(b_flux_jump_gamma_delta)
         return b_flux_jumps
 
-    @pp.ad.cached_method
     def phase_pairs_for(self, phase: pp.Phase) -> list[tuple[pp.Phase, pp.Phase]]:
         """Get all phase pairs involving a specific phase.
 
@@ -1303,31 +1285,13 @@ class FluidBuoyancy(pp.PorePyModel):
             selected_pairs.append((phase_gamma, phase_delta))
         return selected_pairs
 
-    @pp.ad.cached_method
-    def _advected_partial_fraction(
-        self,
-        component: pp.Component,
-        gamma: pp.Phase,
-        domains: pp.SubdomainsOrBoundaries,
-    ) -> pp.ad.Operator:
-        """Cached partial-fraction accessor, so the flux and the jump share one
-        advected operator."""
-        return gamma.partial_fraction_of[component](domains)
-
-    @pp.ad.cached_method
-    def _advected_specific_enthalpy(
-        self, gamma: pp.Phase, domains: pp.SubdomainsOrBoundaries
-    ) -> pp.ad.Operator:
-        """Cached enthalpy accessor; see :meth:`_advected_partial_fraction`."""
-        return gamma.specific_enthalpy(domains)
-
-    @pp.ad.cached_method
     def _interface_pair_common(
         self, gamma: pp.Phase, delta: pp.Phase, domains: list[pp.Grid]
     ) -> _InterfacePairTerms:
-        """Advected-independent interface machinery of the pair (discretization,
-        projections, delta-side mobility, gravity flux), cached and shared between the
-        flux, the jump and all advected quantities.
+        """Advected-independent interface terms of the pair (discretization,
+        projections, delta-side mobility, gravity flux), used by the flux and the jump
+        of all advected quantities.
+
         """
         interfaces = self.subdomains_to_interfaces(domains, [1])
         intf_w_flux = self.pair_interface_density_driven_flux(gamma, delta, interfaces)
@@ -1366,7 +1330,6 @@ class FluidBuoyancy(pp.PorePyModel):
             jump_projection=jump_projection,
         )
 
-    @pp.ad.cached_method
     def _interface_pair_coupling(
         self,
         advected_gamma_quantity: pp.ad.Operator,
@@ -1408,7 +1371,6 @@ class FluidBuoyancy(pp.PorePyModel):
             intf_w_flux,
         )
 
-    @pp.ad.cached_method
     def component_buoyancy(
         self, component_xi: pp.Component, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -1428,9 +1390,7 @@ class FluidBuoyancy(pp.PorePyModel):
         for phase in self.fluid.phases:
             for pairs in self.phase_pairs_for(phase):
                 gamma, delta = pairs
-                chi_xi_gamma = self._advected_partial_fraction(
-                    component_xi, gamma, domains
-                )
+                chi_xi_gamma = gamma.partial_fraction_of[component_xi](domains)
                 b_fluxes += self.__entity_buoyancy_flux(
                     chi_xi_gamma, gamma, delta, domains
                 )
@@ -1438,7 +1398,6 @@ class FluidBuoyancy(pp.PorePyModel):
         b_flux.set_name("component_buoyancy_" + component_xi.name)
         return b_flux
 
-    @pp.ad.cached_method
     def enthalpy_buoyancy(self, domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
         r"""Get the buoyancy flux for specific enthalpy.
 
@@ -1457,13 +1416,12 @@ class FluidBuoyancy(pp.PorePyModel):
         for phase in self.fluid.phases:
             for pairs in self.phase_pairs_for(phase):
                 gamma, delta = pairs
-                h_gamma = self._advected_specific_enthalpy(gamma, domains)
+                h_gamma = gamma.specific_enthalpy(domains)
                 b_fluxes += self.__entity_buoyancy_flux(h_gamma, gamma, delta, domains)
         b_flux = pp.ad.sum_operator_list(b_fluxes)
         b_flux.set_name("enthalpy_buoyancy")
         return b_flux
 
-    @pp.ad.cached_method
     def component_buoyancy_jump(
         self, component_xi: pp.Component, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -1488,9 +1446,7 @@ class FluidBuoyancy(pp.PorePyModel):
         for phase in self.fluid.phases:
             for pairs in self.phase_pairs_for(phase):
                 gamma, delta = pairs
-                chi_xi_gamma = self._advected_partial_fraction(
-                    component_xi, gamma, domains
-                )
+                chi_xi_gamma = gamma.partial_fraction_of[component_xi](domains)
                 b_fluxes += self.__entity_buoyancy_jump(
                     chi_xi_gamma, gamma, delta, domains
                 )
@@ -1498,7 +1454,6 @@ class FluidBuoyancy(pp.PorePyModel):
         b_flux.set_name("component_buoyancy_jump_" + component_xi.name)
         return b_flux
 
-    @pp.ad.cached_method
     def enthalpy_buoyancy_jump(
         self, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
@@ -1520,7 +1475,7 @@ class FluidBuoyancy(pp.PorePyModel):
         for phase in self.fluid.phases:
             for pairs in self.phase_pairs_for(phase):
                 gamma, delta = pairs
-                h_gamma = self._advected_specific_enthalpy(gamma, domains)
+                h_gamma = gamma.specific_enthalpy(domains)
                 b_fluxes += self.__entity_buoyancy_jump(h_gamma, gamma, delta, domains)
         b_flux = pp.ad.sum_operator_list(b_fluxes)
         b_flux.set_name("enthalpy_buoyancy_jump")
@@ -1587,7 +1542,7 @@ class FluidBuoyancy(pp.PorePyModel):
         interfaces = self.subdomains_to_interfaces(subdomains, [1])
         interface_offsets = np.cumsum([0] + [intf.num_cells for intf in interfaces])
 
-        # The direction operators are cached per pair; evaluate them all in one call.
+        # Evaluate the direction operators of all pairs in one call.
         pairs = [
             (gamma, delta)
             for phase_gamma in self.fluid.phases

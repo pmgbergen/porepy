@@ -622,90 +622,7 @@ class SecondaryEquations(LocalElimination):
         )
 
 
-class _MemoizedSurrogateFactory(pp.ad.SurrogateFactory):
-    """SurrogateFactory returning one shared operator per domain set.
-
-    A phase property (density, enthalpy, ...) referenced many times then appears as a
-    single AD subtree instead of a rebuilt one. Bit-exact: values live in the data and
-    are re-read at parse time, so the shared operator always reflects the current state.
-    """
-
-    def __call__(self, domains):
-        cache = self.__dict__.setdefault("_op_cache", {})
-        key = tuple(domains)
-        if key not in cache:
-            cache[key] = super().__call__(domains)
-        return cache[key]
-
-
-class FullIterateCacheMixin(pp.PorePyModel):
-    """Memoize the full-iterate state fetch during the after-iteration update.
-
-    Reusable across the buoyancy test models (see :meth:`update_derived_quantities`).
-    """
-
-    def update_derived_quantities(self) -> None:
-        """Install (once) a memoized full-iterate fetch, then update.
-
-        The per-grid flashes in the update each re-fetch the full system state,
-        which is quadratic in the number of subdomains. The primaries do not
-        change during one update, so a single cached fetch serves all of them.
-        """
-        self._install_full_iterate_cache()
-        super().update_derived_quantities()
-
-    def _install_full_iterate_cache(self) -> None:
-        """Memoize the full-iterate fetch until the next variable-value write.
-
-        Writes bump a generation counter that invalidates the cache; all other
-        fetches pass through. Installs once per equation system and returns a
-        fresh copy per call.
-        """
-        es = self.equation_system
-        if getattr(es, "_full_iterate_cache", None) is not None:
-            return
-        cache: dict = {"gen": 0, "cached_gen": -1, "value": None}
-        es._full_iterate_cache = cache
-        _get, _set, _shift = (
-            es.get_variable_values,
-            es.set_variable_values,
-            es.shift_iterate_values,
-        )
-
-        def get_variable_values(
-            variables=None, time_step_index=None, iterate_index=None, reference=False
-        ):
-            if (
-                variables is None
-                and time_step_index is None
-                and iterate_index == 0
-                and not reference
-            ):
-                if cache["cached_gen"] != cache["gen"]:
-                    cache["value"] = _get(iterate_index=0)
-                    cache["cached_gen"] = cache["gen"]
-                return cache["value"].copy()
-            return _get(
-                variables=variables,
-                time_step_index=time_step_index,
-                iterate_index=iterate_index,
-                reference=reference,
-            )
-
-        def set_variable_values(*args, **kwargs):
-            cache["gen"] += 1
-            return _set(*args, **kwargs)
-
-        def shift_iterate_values(*args, **kwargs):
-            cache["gen"] += 1
-            return _shift(*args, **kwargs)
-
-        es.get_variable_values = get_variable_values  # type: ignore[method-assign]
-        es.set_variable_values = set_variable_values  # type: ignore[method-assign]
-        es.shift_iterate_values = shift_iterate_values  # type: ignore[method-assign]
-
-
-class BaseFlowModel(FullIterateCacheMixin):
+class BaseFlowModel(pp.PorePyModel):
     """Template-agnostic flow behaviour; the flow template is attached by the concrete
     ``BuoyancyFlowModel*`` classes (see :func:`buoyancy_flow_model`), one statically
     declared per ``fractional_flow`` template."""
@@ -925,25 +842,10 @@ class BaseFlowModel(FullIterateCacheMixin):
         super().after_simulation()
         self.assert_saturations_evolved()
 
-    def assign_thermodynamic_properties_to_phases(self) -> None:
-        """Memoize each phase-property surrogate so it is a single shared subtree."""
-        super().assign_thermodynamic_properties_to_phases()
-        for phase in self.fluid.phases:
-            for attr in vars(phase).values():
-                if isinstance(attr, pp.ad.SurrogateFactory):
-                    attr.__class__ = _MemoizedSurrogateFactory
-
-    @pp.ad.cached_method
     def relative_permeability(
         self, phase: pp.Phase, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
-        """kr = saturation.
-
-        Cached so every reference to a phase's relative permeability (mobility,
-        fractional
-        mobility and buoyancy terms all pull it in) shares one operator subtree, keeping
-        the AD graph a DAG instead of duplicating the saturation subtree per use.
-        """
+        """kr = saturation."""
         return phase.saturation(domains)
 
     def set_equations(self):
@@ -961,16 +863,8 @@ class BaseFlowModel(FullIterateCacheMixin):
         self.update_buoyancy_driven_fluxes()
         self.rediscretize()
 
-    @pp.ad.cached_method
     def gravity_field(self, subdomains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
-        """Gravity magnitude field.
-
-        Cached so the (constant) gravity array is built once per subdomain set and
-        shared
-        by every consumer (Darcy vector source and each phase-pair buoyancy flux)
-        instead
-        of allocating an identical dense array per reference.
-        """
+        """Gravity magnitude field."""
         g_constant = pp.GRAVITY_ACCELERATION
         val = self.units.convert_units(g_constant, "m*s^-2") * to_Mega
         size = np.sum([g.num_cells for g in subdomains]).astype(int)

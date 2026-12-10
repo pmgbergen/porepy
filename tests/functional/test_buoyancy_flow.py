@@ -350,7 +350,7 @@ def _component_interface_flux(model, component):
     terms = []
     for phase in model.fluid.phases:
         for gamma, delta in model.phase_pairs_for(phase):
-            chi = model._advected_partial_fraction(component, gamma, subdomains)
+            chi = gamma.partial_fraction_of[component](subdomains)
             terms.append(model._interface_pair_coupling(chi, gamma, delta, subdomains))
     return pp.ad.sum_operator_list(terms)
 
