@@ -430,7 +430,6 @@ def test_solve_convergence_statistics():
                     "final_convergence_status": {
                         "inc_abs": "converged",
                         "res_abs": "converged",
-                        "increment_not_capped": "converged",
                         "max_iter": "converged",
                         "inc_inf": "converged",
                         "res_inf": "converged",
@@ -445,7 +444,6 @@ def test_solve_convergence_statistics():
                     "convergence_status": {
                         "inc_abs": ["continue_iterating", "converged"],
                         "res_abs": ["continue_iterating", "converged"],
-                        "increment_not_capped": ["converged", "converged"],
                         "max_iter": ["converged", "converged"],
                         "inc_inf": ["converged", "converged"],
                         "res_inf": ["converged", "converged"],
@@ -519,7 +517,6 @@ def test_solve_failure_statistics():
                     "final_convergence_status": {
                         "inc_abs": "continue_iterating",
                         "res_abs": "continue_iterating",
-                        "increment_not_capped": "converged",
                         "max_iter": "converged",
                         "inc_inf": "failed",
                         "res_inf": "failed",
@@ -534,7 +531,6 @@ def test_solve_failure_statistics():
                     "convergence_status": {
                         "inc_abs": ["continue_iterating", "continue_iterating"],
                         "res_abs": ["continue_iterating", "continue_iterating"],
-                        "increment_not_capped": ["converged", "converged"],
                         "max_iter": ["converged", "converged"],
                         "inc_inf": ["converged", "failed"],
                         "res_inf": ["converged", "failed"],
@@ -1003,6 +999,8 @@ def test_capped_iteration_is_not_accepted_as_converged(first_increment_capped: b
     """
     # Both increments and residuals are within the tolerances of the default solver.
     model = MockModel(residual_history=[0.5, 0.5])
+    # Only a model with bounds has its convergence held; the cap itself is mocked.
+    model.variable_bounds = lambda: {"pressure": (0.0, np.inf)}
     solver = default_newton_solver(nonlinear_increment_history=[0.5, 0.5])
     capped_iterations = {1} if first_increment_capped else set()
 

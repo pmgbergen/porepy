@@ -682,7 +682,9 @@ class NewtonSolver(NonlinearSolverBase):
             ),
             iteration_index=self.iteration_index,
         )
-        convergence_status = self.hold_convergence_while_capped(convergence_status)
+        convergence_status = self.hold_convergence_while_capped(
+            model, convergence_status
+        )
 
         # Logging and progress bar update.
         self.logging(convergence_info)
@@ -697,7 +699,9 @@ class NewtonSolver(NonlinearSolverBase):
         return convergence_status, divergence_status
 
     def hold_convergence_while_capped(
-        self, convergence_status: ConvergenceStatusCollection
+        self,
+        model: pp.PorePyModel,
+        convergence_status: ConvergenceStatusCollection,
     ) -> ConvergenceStatusCollection:
         """Add the requirement that the latest increment was not capped.
 
@@ -707,19 +711,22 @@ class NewtonSolver(NonlinearSolverBase):
         increment criteria and be accepted. A bound the true solution lies on is not
         supported either way.
 
-        A solver without convergence criteria, as for a linear problem, accepts its
+        A model without variable bounds is never capped, and its status is left as it
+        is. A solver without convergence criteria, as for a linear problem, accepts its
         single iteration regardless: it has no iteration limit either, so holding it
         would never end.
 
         Parameters:
+            model: The model instance specifying the problem to be solved.
             convergence_status: Status from the convergence criteria.
 
         Returns:
             The status with the entry ``increment_not_capped`` added: converged if no
-            entry was capped, otherwise continue iterating. Unchanged if empty.
+            entry was capped, otherwise continue iterating. Unchanged if the model has
+            no variable bounds or the status is empty.
 
         """
-        if not convergence_status:
+        if not convergence_status or not model.variable_bounds():
             return convergence_status
         held = ConvergenceStatusCollection(convergence_status)
         held["increment_not_capped"] = (
