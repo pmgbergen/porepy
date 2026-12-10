@@ -16,6 +16,9 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR XXXX: Models can state admissible ranges of their variables in SI units through
+    `params["variable_bounds"]`; Newton caps each increment entry that would leave its
+    range and does not accept an iteration that was capped. Without bounds, nothing changes.
 PR 1853: MAINT: Bespoke time stepper for geothermal example.
 PR 1852: MAINT: Apply lithostatic stress also at initial time.
 PR 1850: TST: Second partial replace of assert np.allclose in tests.
