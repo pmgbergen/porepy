@@ -103,8 +103,14 @@ def test_nonlinear_convergence() -> None:
 
 
 def test_iteration_zero_resets_history() -> None:
-    """Iteration 0 returns gk without changes and clears the whole history:
-    Then reusing an object should give identical results.
+    """Calling ``apply`` with ``iteration=0`` resets the history and returns gk.
+
+     At iteration 0, ``apply`` calls ``reset`` (setting ``Fk`` and ``Gk`` to 0 and restes
+    the history depth ``mk`` to 0). The previous stored ``fk`` and ``gk`` are overwritten.
+    Since ``_fixed_point_iterate`` passes ``iteration=0`` on its first call
+    to ``apply``, every run starts from an empty history. Reusing the same
+    ``AndersonAcceleration`` object for a second run should therefore give
+    identical results.
 
     """
     n = 5
@@ -112,14 +118,21 @@ def test_iteration_zero_resets_history() -> None:
     aa = AndersonAcceleration(dimension=n, depth=3)
 
     x1, n1 = _fixed_point_iterate(g, np.zeros(n), aa)
+    # The first run has built up a history, so the reset below is meaningful.
+    assert aa._mk > 0
     x2, n2 = _fixed_point_iterate(g, np.zeros(n), aa)
     assert n1 == n2
     assert np.allclose(x1, x2)
 
+    # Calling apply directly with iteration=0 returns gk unchanged and empties
+    # the history.
+    assert aa._mk > 0
     gk = np.arange(n, dtype=float)
     out = aa.apply(gk, np.ones(n), iteration=0)
     assert np.array_equal(out, gk)
     assert aa._mk == 0
+    assert not aa._Fk.any()
+    assert not aa._Gk.any()
 
 
 def test_depth_is_capped() -> None:
