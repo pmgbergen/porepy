@@ -126,6 +126,12 @@ class NewtonSolver(NonlinearSolverBase):
             linear_solver = LinearSolverDirect(backend="pypardiso")
         self.linear_solver: LinearSolverBase = linear_solver
         """Linear solver object to solve the Jacobian linear systems."""
+        self.num_capped_dofs: int = 0
+        """Number of increment entries the latest iteration capped to their variable
+        bounds. An iteration with capped entries is never accepted as converged, see
+        :meth:`hold_convergence_while_capped`.
+
+        """
         self._linear_solver_initialized = False
         """Whether model-dependent linear solver state has been initialized.
         Initialization is done once at :meth:`solve`. It is now assumed that this class
@@ -544,7 +550,8 @@ class NewtonSolver(NonlinearSolverBase):
             model: The model instance specifying the problem to be solved.
 
         Returns:
-            np.ndarray: Solution to linearized system, i.e. the update increment.
+            np.ndarray: Solution to linearized system, i.e. the update increment,
+            capped so that bounded variables stay within their admissible range.
 
         """
         t_0 = time()
@@ -557,7 +564,71 @@ class NewtonSolver(NonlinearSolverBase):
         )
         logger.debug(f"Assembled linear system in {time() - t_0:.2e} seconds.")
 
-        return self.linear_solver.solve_linear_system(linear_system)
+        self.num_capped_dofs = 0
+        increment, status = self.linear_solver.solve_linear_system(linear_system)
+        if status.is_failure():
+            return increment, status
+        capped = self.cap_increment_to_bounds(model, increment)
+        self.num_capped_dofs = int(np.count_nonzero(capped != increment))
+        return capped, status
+
+    def cap_increment_to_bounds(
+        self, model: pp.PorePyModel, increment: np.ndarray
+    ) -> np.ndarray:
+        """Cap the increment so that the updated iterate respects the variable bounds.
+
+        Each entry that would take its variable outside the range stated by
+        :meth:`~porepy.models.solution_strategy.SolutionStrategy.variable_bounds` is
+        shortened to end on the bound; all other entries are left exactly as they
+        are. The updated iterate is thus the projection of the Newton update onto
+        the admissible box. Since the box is convex and contains the current iterate,
+        any relaxation of the capped increment, as by a line search, stays admissible
+        too. An iterate that is already outside the box is moved onto it.
+
+        Parameters:
+            model: The model instance specifying the problem to be solved.
+            increment: The increment of the active variables.
+
+        Returns:
+            The capped increment.
+
+        """
+        bounds = model.variable_bounds()
+        if not bounds:
+            return increment
+
+        def bounds_on_active_dofs() -> tuple[np.ndarray, np.ndarray]:
+            """Lower and upper bound of each active dof, infinite where unbounded."""
+            equation_system = model.equation_system
+            active_variables = self.get_active_variables(model)
+            # The increment follows the global dof order, restricted to active dofs.
+            active_dofs = np.sort(equation_system.dofs_of(active_variables))
+            lower = np.full(active_dofs.size, -np.inf)
+            upper = np.full(active_dofs.size, np.inf)
+            for name, (lower_bound, upper_bound) in bounds.items():
+                for variable in equation_system.get_variables([name]):
+                    if variable not in active_variables:
+                        continue
+                    positions = np.searchsorted(
+                        active_dofs, equation_system.dofs_of([variable])
+                    )
+                    lower[positions] = lower_bound
+                    upper[positions] = upper_bound
+            return lower, upper
+
+        lower, upper = bounds_on_active_dofs()
+        iterate = model.equation_system.get_variable_values(
+            variables=self.get_active_variables(model), iterate_index=0
+        )
+        updated = iterate + increment
+        # Only entries that leave the box are replaced, so that the others are not
+        # perturbed by the round-off of subtracting the iterate again.
+        capped = np.where(updated < lower, lower - iterate, increment)
+        capped = np.where(updated > upper, upper - iterate, capped)
+        num_capped = np.count_nonzero((updated < lower) | (updated > upper))
+        if num_capped > 0:
+            logger.info(f"Capped the increment of {num_capped} dofs to their bounds.")
+        return capped
 
     def after_nonlinear_iteration(
         self, model: pp.PorePyModel, nonlinear_increment: np.ndarray
@@ -611,6 +682,9 @@ class NewtonSolver(NonlinearSolverBase):
             ),
             iteration_index=self.iteration_index,
         )
+        convergence_status = self.hold_convergence_while_capped(
+            model, convergence_status
+        )
 
         # Logging and progress bar update.
         self.logging(convergence_info)
@@ -623,6 +697,44 @@ class NewtonSolver(NonlinearSolverBase):
         )
 
         return convergence_status, divergence_status
+
+    def hold_convergence_while_capped(
+        self,
+        model: pp.PorePyModel,
+        convergence_status: ConvergenceStatusCollection,
+    ) -> ConvergenceStatusCollection:
+        """Add the requirement that the latest increment was not capped.
+
+        The convergence criteria see the capped increment, in which an entry held on its
+        bound by a Newton step pointing outward is zero. Without this requirement an
+        iterate pinned to a bound, with its equation unbalanced there, could pass the
+        increment criteria and be accepted. A bound the true solution lies on is not
+        supported either way.
+
+        A model without variable bounds is never capped, and its status is left as it
+        is. A solver without convergence criteria, as for a linear problem, accepts its
+        single iteration regardless: it has no iteration limit either, so holding it
+        would never end.
+
+        Parameters:
+            model: The model instance specifying the problem to be solved.
+            convergence_status: Status from the convergence criteria.
+
+        Returns:
+            The status with the entry ``increment_not_capped`` added: converged if no
+            entry was capped, otherwise continue iterating. Unchanged if the model has
+            no variable bounds or the status is empty.
+
+        """
+        if not convergence_status or not model.variable_bounds():
+            return convergence_status
+        held = ConvergenceStatusCollection(convergence_status)
+        held["increment_not_capped"] = (
+            ConvergenceStatus.CONVERGED
+            if self.num_capped_dofs == 0
+            else ConvergenceStatus.CONTINUE_ITERATING
+        )
+        return held
 
     def check_convergence(
         self,

@@ -213,6 +213,9 @@ class MockModel:
     ):
         pass
 
+    def variable_bounds(self):
+        return {}
+
     def after_nonlinear_convergence(self):
         self.nonlinear_solver_statistics.save()
 
@@ -955,3 +958,225 @@ def test_rejected_iterate_is_not_accepted_as_converged():
     assert isinstance(status, NonlinearSolverStatusFailed)
     assert not status.is_converged()
     assert status.is_failed()
+
+
+class FailingLinearSolver(MockLinearSolver):
+    """A mock linear solver whose every solve fails."""
+
+    def solve_linear_system(
+        self, linear_system: pp.solvers.LinearSystem
+    ) -> tuple[np.ndarray, pp.solvers.LinearSolverStatus]:
+        increment, _ = super().solve_linear_system(linear_system)
+        return increment, pp.solvers.LinearSolverStatusFailure(reason="mock failure")
+
+
+@pytest.mark.parametrize("linear_solve_fails", [False, True])
+def test_iteration_caps_increment_of_successful_solves_only(linear_solve_fails: bool):
+    """The increment of a successful linear solve is capped to the variable bounds;
+    that of a failed one is returned as it is, for the caller to reject.
+
+    """
+    history = np.array([[5.0]])
+    solver = default_newton_solver(history)
+    if linear_solve_fails:
+        solver.linear_solver = FailingLinearSolver(history)
+    solver.cap_increment_to_bounds = lambda model, increment: np.zeros_like(increment)
+
+    increment, _ = solver.iteration(MockModel())
+
+    expected = history[0] if linear_solve_fails else np.zeros(1)
+    assert np.array_equal(increment, expected)
+
+
+@pytest.mark.parametrize("first_increment_capped", [False, True])
+def test_capped_iteration_is_not_accepted_as_converged(first_increment_capped: bool):
+    """An iteration whose increment was capped does not converge, even when every
+    convergence criterion is met; the next, uncapped one does.
+
+    A failure means an iterate held on a variable bound can be accepted, with the
+    equation unbalanced where the Newton step was cut short.
+
+    """
+    # Both increments and residuals are within the tolerances of the default solver.
+    model = MockModel(residual_history=[0.5, 0.5])
+    # Only a model with bounds has its convergence held; the cap itself is mocked.
+    model.variable_bounds = lambda: {"pressure": (0.0, np.inf)}
+    solver = default_newton_solver(nonlinear_increment_history=[0.5, 0.5])
+    capped_iterations = {1} if first_increment_capped else set()
+
+    def cap_in_chosen_iterations(model, increment):
+        if solver.iteration_index in capped_iterations:
+            return increment / 2
+        return increment
+
+    solver.cap_increment_to_bounds = cap_in_chosen_iterations
+
+    status = solver.solve(model)
+
+    assert status.is_converged()
+    assert solver.iteration_index == (2 if first_increment_capped else 1)
+
+
+@pytest.fixture
+def bounded_model() -> pp.MassAndEnergyBalance:
+    """A mass and energy balance with bounded pressure and temperature, on four cells,
+    whose current iterate is a pressure of 1 and a temperature of 300 everywhere.
+
+    """
+    model = pp.MassAndEnergyBalance(
+        {
+            "variable_bounds": {
+                "pressure": (0.0, np.inf),
+                "temperature": (273.0, 373.0),
+            }
+        }
+    )
+    model.prepare_simulation()
+    equation_system = model.equation_system
+    for name, value in (("pressure", 1.0), ("temperature", 300.0)):
+        dofs = equation_system.dofs_of([name])
+        equation_system.set_variable_values(
+            np.full(dofs.size, value), variables=[name], iterate_index=0
+        )
+    return model
+
+
+def test_cap_increment_to_bounds(bounded_model: pp.MassAndEnergyBalance):
+    """Entries leaving the box end on the bound, all others are left untouched.
+
+    A failure in the untouched entries means the cap perturbs the Newton step where it
+    has no reason to; a failure in the capped ones means the iterate leaves the bounds.
+
+    """
+    equation_system = bounded_model.equation_system
+    increment = np.zeros(equation_system.num_dofs())
+    pressure_dofs = equation_system.dofs_of(["pressure"])
+    temperature_dofs = equation_system.dofs_of(["temperature"])
+    increment[pressure_dofs] = [-2.0, -0.5, 1e10, 0.1]
+    increment[temperature_dofs] = [100.0, -50.0, 10.0, 1e-3]
+
+    capped = pp.solvers.NewtonSolver().cap_increment_to_bounds(bounded_model, increment)
+
+    # Pressure is bounded below only, so only the first entry is capped.
+    assert np.array_equal(capped[pressure_dofs], [-1.0, -0.5, 1e10, 0.1])
+    assert np.array_equal(capped[temperature_dofs], [73.0, -27.0, 10.0, 1e-3])
+
+
+def test_cap_increment_to_bounds_of_restricted_problem(
+    bounded_model: pp.MassAndEnergyBalance,
+):
+    """For a solver restricted to a subset of the variables, bounds are applied to the
+    matching entries of the shorter increment.
+
+    A failure most likely means that a bound is applied to the wrong dofs.
+
+    """
+    solver = pp.solvers.NewtonSolver(
+        equation_tags=[pp.solvers.DefaultEquationTags.energy_balance],
+        variable_tags=[pp.solvers.DefaultVariableTags.temperature],
+    )
+    increment = np.array([100.0, -50.0, 10.0, -100.0])
+
+    capped = solver.cap_increment_to_bounds(bounded_model, increment)
+
+    assert np.array_equal(capped, [73.0, -27.0, 10.0, -27.0])
+
+
+class ColdInflowModel(pp.MassAndEnergyBalance):
+    """Water at 280 K driven by a pressure difference into rock at 350 K.
+
+    The first Newton update of a long time step sends the temperature several
+    1e5 K out of range, as when a well opens, and the step fails without bounds. The
+    extremes of every Newton iterate are recorded.
+
+    """
+
+    def __init__(self, params: dict) -> None:
+        super().__init__(params)
+        self.iterate_extremes: list[tuple[float, float]] = []
+
+    def _west_and_east(self, sd: pp.Grid) -> np.ndarray:
+        sides = self.domain_boundary_sides(sd)
+        return sides.west | sides.east
+
+    def bc_type_darcy_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_type_fluid_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_type_fourier_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_type_enthalpy_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_values_pressure(self, bg: pp.BoundaryGrid) -> np.ndarray:
+        values = np.full(bg.num_cells, self.reference_variable_values.pressure)
+        values[self.domain_boundary_sides(bg).west] = 5e6
+        return values
+
+    def bc_values_temperature(self, bg: pp.BoundaryGrid) -> np.ndarray:
+        values = np.full(bg.num_cells, self.reference_variable_values.temperature)
+        values[self.domain_boundary_sides(bg).west] = 280.0
+        return values
+
+    def after_nonlinear_iteration(
+        self,
+        nonlinear_increment: np.ndarray,
+        updated_variables: Optional[list[pp.ad.Variable]] = None,
+    ) -> None:
+        super().after_nonlinear_iteration(nonlinear_increment, updated_variables)
+        temperature = self.equation_system.get_variable_values(
+            ["temperature"], iterate_index=0
+        )
+        self.iterate_extremes.append((temperature.min(), temperature.max()))
+
+
+def test_bounds_carry_newton_through_a_cold_inflow():
+    """With temperature bounds, Newton converges on a step whose first update would
+    leave the admissible range by orders of magnitude, and no iterate leaves it.
+
+    A failure to converge means the capping or its convergence hold breaks a Newton
+    loop it should rescue; an iterate outside the bounds means the cap is bypassed;
+    no iterate on a bound means the model no longer exercises the cap.
+
+    """
+    lower, upper = 273.16, 647.0
+    params = {
+        "material_constants": {
+            "fluid": pp.FluidComponent(
+                compressibility=1e-8,
+                thermal_expansion=1e-3,
+                viscosity=1e-3,
+                density=1e3,
+                specific_heat_capacity=4e3,
+                thermal_conductivity=0.6,
+            ),
+            "solid": pp.SolidConstants(
+                permeability=1e-12,
+                porosity=0.2,
+                density=2.6e3,
+                specific_heat_capacity=800.0,
+                thermal_conductivity=2.0,
+            ),
+        },
+        "reference_variable_values": pp.ReferenceVariableValues(
+            pressure=1e6, temperature=350.0
+        ),
+        "meshing_arguments": {"cell_size": 0.5},
+        "time_manager": pp.TimeManager([0.0, 1e5], 1e5, constant_dt=True),
+        "times_to_export": [],
+        "variable_bounds": {"temperature": (lower, upper), "pressure": (0.0, np.inf)},
+    }
+    model = ColdInflowModel(params)
+    # Pressures are in Pa, so the default absolute tolerances are below round-off.
+    solver_params = {"nl_convergence_inc_atol": 1e-6, "nl_convergence_res_atol": 1e-6}
+
+    pp.run_time_dependent_model(model, solver_params)
+
+    extremes = np.array(model.iterate_extremes)
+    assert np.all(extremes >= lower) and np.all(extremes <= upper)
+    assert np.any(extremes == lower) and np.any(extremes == upper)
+    final_min, final_max = extremes[-1]
+    assert lower < final_min and final_max < upper
