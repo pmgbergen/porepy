@@ -18,11 +18,59 @@ from porepy.grids import simplex, structured
 from porepy.numerics.linalg.matrix_operations import sparse_array_to_row_col_data
 
 
+def _polygon_grid(nodes: np.ndarray, cells: list[list[int]]) -> pp.Grid:
+    """Hard-code a 2d grid with polygonal cells of arbitrary number of nodes.
+
+    Only the topology is constructed (no geometry is computed).
+
+    Parameters:
+        nodes: Node coordinates, shape (2, num_nodes). The z-coordinate is set to 0.
+        cells: One list of node indices per cell, given in counter-clockwise order.
+            Faces are the (unique) edges between consecutive nodes of the cells.
+
+    """
+    # Global (to the grid) inventory of the faces. Maps from the tuple of node indices
+    # to the face index. The nodes in the key are sorted.
+    faces: dict[tuple[int, int], int] = {}
+    fn_rows, fn_cols = [], []
+    cf_rows, cf_cols, cf_data = [], [], []
+
+    # Loop over the cells, and construct the face-node and cell-face relations.
+    for ci, cell in enumerate(cells):
+        # Loop over the faces of the cell.
+        for node_0, node_1 in zip(cell, cell[1:] + cell[:1]):
+            key = (min(node_0, node_1), max(node_0, node_1))
+            # This face has not been seen before.
+            if key not in faces:
+                faces[key] = len(faces)
+                fn_rows += list(key)
+                fn_cols += [faces[key]] * 2
+
+            cf_rows.append(faces[key])
+            cf_cols.append(ci)
+            # Opposite traversal directions in neighboring cells give opposite signs.
+            cf_data.append(1 if node_0 < node_1 else -1)
+
+    face_nodes = sps.csc_matrix(
+        (np.ones(len(fn_rows), dtype=int), (fn_rows, fn_cols)),
+        shape=(nodes.shape[1], len(faces)),
+    )
+    cell_faces = sps.csc_matrix(
+        (cf_data, (cf_rows, cf_cols)), shape=(len(faces), len(cells))
+    )
+    node_coords = np.vstack((nodes, np.zeros(nodes.shape[1])))
+    return pp.Grid(2, node_coords, face_nodes, cell_faces, "polygon_grid")
+
+
 @pytest.mark.parametrize(
     "g, expected_diameters",
     [
         (
-            pp.CartGrid(np.array([2, 1]), np.array([1, 1])),  # 2d grid.
+            # 2d Cartesian grid with two cells.
+            _polygon_grid(
+                np.array([[0, 0.5, 1, 0, 0.5, 2], [0, 0, 0, 1, 1, 2]]),
+                [[0, 1, 4, 3], [1, 2, 5, 4]],
+            ),
             np.array(
                 [
                     np.sqrt(1**2 + 0.5**2),  # Cell 0 has dx=0.5, dy=1.
@@ -30,6 +78,44 @@ from porepy.numerics.linalg.matrix_operations import sparse_array_to_row_col_dat
                 ]
             ),
         ),
+        (
+            # Triangle and quadrilateral sharing an edge.
+            _polygon_grid(
+                np.array([[0, 1, 1, 0, 2], [0, 0, 1, 1, 2]], dtype=float),
+                [[0, 1, 2, 3], [1, 4, 2]],
+            ),
+            np.array(
+                [
+                    np.sqrt(2),  # Cell 0, unit square.
+                    np.sqrt(5),  # Cell 1, triangle (1, 0), (2, 2), (1, 1).
+                ]
+            ),
+        ),
+        (
+            # Pentagon, quadrilateral, triangle and a second (non-square) quadrilateral
+            # on top of the pentagon. The cells are not sorted by number of nodes, so
+            # the cells with equally many nodes (0-based cells 1 and 3) are not
+            # contiguous.
+            _polygon_grid(
+                np.array(
+                    [
+                        [0, 1, 1, 0, 1.5, 1, 0, 2, 0, 1],
+                        [0, 0, 1, 1, 1.5, 2, 2, 2, 3.5, 3],
+                    ]
+                ),
+                [[3, 2, 4, 5, 6], [0, 1, 2, 3], [1, 7, 2], [6, 5, 9, 8]],
+            ),
+            np.array(
+                [
+                    np.sqrt(2.5),  # Pentagon, longest: (0, 1)-(1.5, 1.5).
+                    np.sqrt(2),  # Unit square.
+                    np.sqrt(5),  # Triangle (1, 0), (2, 2), (1, 1).
+                    np.sqrt(3.25),  # Quad (0, 2), (1, 2), (1, 3), (0, 3.5).
+                ]
+            ),
+        ),
+        # 3d grids. A single case should suffice, since the cell_diameters function is
+        # not dimension-dependent.
         (
             pp.CartGrid(np.array([2, 1, 1]), np.array([1, 1, 1])),  # 3d grid.
             np.array(
@@ -57,11 +143,12 @@ def test_cell_diameters(
             cell_wise=False, see Grid.cell_diameters() for details.
 
     """
-    # Move the last node of the grid (it is easier to do this here than to modify the
-    # grid in the test parametrization). Since the grid is expected to be Cartesian,
-    # this will impact the diameter of cell 1, but not cell 0. Do not perturb the
-    # z-coordinate, so that a 2d grid stays 2d.
-    g.nodes[:2, -1] = 2
+    # For the 3d grid, move the last node here (it is easier than hard-coding the
+    # topology). Since the grid is Cartesian, this will impact the diameter of cell 1,
+    # but not cell 0. Do not perturb the z-coordinate (for historic reasons, this is not
+    # important).
+    if g.dim == 3:
+        g.nodes[:2, -1] = 2
 
     if cell_wise:
         # When cell_wise is True, 'func' will not be used and a warning should be raised

@@ -16,7 +16,20 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
-PR 1840: BLD: Use Pypardiso in all GH actions. 
+PR 1853: MAINT: Bespoke time stepper for geothermal example.
+PR 1852: MAINT: Apply lithostatic stress also at initial time.
+PR 1850: TST: Second partial replace of assert np.allclose in tests.
+PR 1848: SPEED: Vectorized Grid.cell_diameters, removing the loop over cells.
+PR 1844: MAINT: Minor changes related to release of version 1.14.
+PR 1843: MAINT: Improved documentation, typing fixes. Cleanup after the DiagonalJacAdArray project.
+PR 1841: First partial replace of assert np.allclose in tests
+PR 1840: BLD: Use Pypardiso in all GH actions.
+PR 1839: CI: GH Actions workflow for automatic testing of downstream repositories.
+PR 1836: TST: Add tests for arithmetics of DiagonalJacAdArray class.
+PR 1835: MAINT: Refactor test of arithmetic test of Ad operators.
+PR 1834: MAINT: Move arithmetic test of Ad operators to a dedicated module.
+PR 1828: MAINT: Rename AdArray -> SparseJacAdArray to better reflect the difference with DiagonalJacAdArray.
+PR 1826: MAINT: Sanity checks for arithmetic operations with DiagonalAdArrays.
 PR 1825: MAINT: Improved security for surrogate operator construction.
 PR 1816: SPEED: Faster manufactured-solution functional tests by compiling each sympy expression once (issue 1814).
 PR 1812: Fixed `DarcysLawAd` and `FouriersLawAd` with a TPFA base discretization dropping the interface flux on fracture faces (issue 1811).
@@ -37,6 +50,9 @@ PR 1795: Introduced EarlyStopCriterion in ModelRunner. Introduced
 PR 1794: Introduced typed interface pp.Metric for convergence metric instead of
     duck-typed pp.ConvergenceMetricType.
 PR 1793: Fix bug related to wrong placement of enthalpy advection Ad operator naming.
+PR 1786: The AdParser takes the DiagonalJacAdArray class into use: Variables defined on
+    all subdomains with one degree of freedom per cell are represented by a DiagonalJacAdArray
+    when derivatives are tracked. The function pp.ad.initAdArrays is removed.
 PR 1785: Ad Operator functions, SurrogateOperator, EquationSystem and ArraySlicer
     accept DiagonalAdArray. SurrogateOperator assembles its Jacobian by the chain rule,
     and returns a DiagonalAdArray if all its arguments are diagonal.
@@ -56,6 +72,11 @@ PR 1748: Refactor time-step control with interval-based scheduling and extensibl
     constraints, including nonlinear-iteration and Courant-number constraints.
 
 ### Breaking changes
+PR 1852: MAINT: Apply lithostatic stress at initial time. Breaks code using
+    LithostaticBoundaryStressValues and relying on compaction from an unstressed state.
+PR 1828: The class AdArray, used in forward-mode Ad, has been renamed SparseJacAdArray. Any
+    production code which constructs objects of this class explicitly must be updated.
+    There are no functional changes to the class.
 PR 1805: Fractured models now use a different default tangential contact formulation,
     which may slightly change results. Preserve the old behavior by mixing in
     ScaledProjectionTangentialContactMechanicsEquation.
@@ -68,6 +89,13 @@ PR 1794: All metrics return a dict. Previously it was float | dict. If the metri
     returned float before, use key "norm". Abstract class pp.LebesgueMetric is removed
     with no replacement. pp.ConvergenceMetricType are removed, use pp.Metric interface
     instead.
+PR 1786: The result of evaluating an Ad operator with derivatives (e.g.,
+    EquationSystem.evaluate, Operator.value_and_jacobian) can be a DiagonalJacAdArray
+    instead of a SparseJacAdArray. For a DiagonalJacAdArray, the attribute jac is a dense
+    2d array of the block diagonals, not a sparse matrix, so code that uses the result's
+    jac can fail, or silently give wrong results. Use the attribute sparse_jac, which
+    is a sparse matrix for all Ad arrays, instead. The function pp.ad.initAdArrays is
+    removed; use pp.ad.initialize_partial_ad_array or pp.ad.initialize_diagonal_ad_arrays.
 PR 1747: DenseAdArray, SparseAdArray must be initialized with OperatorSpace objects.
 Other Ad Operators are by default treated as mapping from and to the same grid, with one
 degree of freedom per cell. To change this default, explicit OperatorSpaces must be

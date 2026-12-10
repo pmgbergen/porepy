@@ -68,37 +68,42 @@ def test_evaluate_variables():
         # First evaluate the variable. This should give the iterate value.
         ad_array = var.value_and_jacobian(equation_system)
         assert isinstance(ad_array, pp.ad.AdArrayBase)
-        assert np.allclose(ad_array.val, 2)
-        assert np.allclose(ad_array.full_jac.toarray(), known_jac)
+        np.testing.assert_allclose(ad_array.val, 2)
+        np.testing.assert_allclose(ad_array.sparse_jac.toarray().squeeze(), known_jac)
 
         # Now create the variable at the previous iterate. This should also give the
-        # most recent value in pp.ITERATE_SOLUTIONS, but it should not yield an AdArray.
+        # most recent value in pp.ITERATE_SOLUTIONS, but it should not yield a
+        # SparseJacAdArray.
         var_prev_iter = var.previous_iteration()
         ad_array_prev_iter = var_prev_iter.value_and_jacobian(equation_system)
-        assert isinstance(ad_array_prev_iter, pp.ad.AdArray)
-        assert np.allclose(ad_array_prev_iter.val, 2)
-        assert np.allclose(ad_array_prev_iter.jac.toarray(), np.zeros(known_jac.shape))
+        assert isinstance(ad_array_prev_iter, pp.ad.SparseJacAdArray)
+        np.testing.assert_allclose(ad_array_prev_iter.val, 2)
+        np.testing.assert_allclose(
+            ad_array_prev_iter.jac.toarray().squeeze(), np.zeros(known_jac.shape)
+        )
 
         # Create the variable at the previous time step. This should give the most
         # recent value in pp.TIME_STEP_SOLUTIONS.
         var_prev_timestep = var.previous_timestep()
         ad_array_prev_timestep = var_prev_timestep.value_and_jacobian(equation_system)
-        assert isinstance(ad_array_prev_timestep, pp.ad.AdArray)
-        assert np.allclose(ad_array_prev_timestep.val, 1)
-        assert np.allclose(
-            ad_array_prev_timestep.jac.toarray(), np.zeros(known_jac.shape)
+        assert isinstance(ad_array_prev_timestep, pp.ad.SparseJacAdArray)
+        np.testing.assert_allclose(ad_array_prev_timestep.val, 1)
+        np.testing.assert_allclose(
+            ad_array_prev_timestep.jac.toarray().squeeze(), np.zeros(known_jac.shape)
         )
 
         # Use the ad machinery to define the difference between the current and previous
-        # time step. This should give an AdArray with the same value as that obtained by
-        # subtracting the evaluated variables.
+        # time step. This should give a SparseJacAdArray with the same value as that
+        # obtained by subtracting the evaluated variables.
         var_increment = pp.ad.time_increment(var)
         ad_array_increment = var_increment.value_and_jacobian(equation_system)
         assert isinstance(ad_array_increment, pp.ad.AdArrayBase)
-        assert np.allclose(
+        np.testing.assert_allclose(
             ad_array_increment.val, ad_array.val - ad_array_prev_timestep.val
         )
-        assert np.allclose(ad_array_increment.full_jac.toarray(), known_jac)
+        np.testing.assert_allclose(
+            ad_array_increment.sparse_jac.toarray().squeeze(), known_jac
+        )
 
 
 def test_variable_creation():
@@ -275,7 +280,9 @@ def test_remove_variables(variable_to_be_removed):
 
     # Check that the number of dofs is correct and that the dofs form a continuous
     # range.
-    assert np.allclose(np.sort(remaining_dofs), np.arange(equation_system.num_dofs()))
+    np.testing.assert_allclose(
+        np.sort(remaining_dofs), np.arange(equation_system.num_dofs())
+    )
     # Check that the number of variables is correct.
     assert len(equation_system.variables) == len(remaining_vars)
 
@@ -701,7 +708,7 @@ def test_set_get_methods(
     # Iterate may or may not have been updated; if not, it should have the default
     # value of 0.0
     if iterate:
-        assert np.allclose(vals, retrieved_vals)
+        np.testing.assert_allclose(vals, retrieved_vals)
     else:
         # This was fetched from the stored time steps, which still has the intial
         # values.
@@ -709,12 +716,14 @@ def test_set_get_methods(
         # we consider a restricted set of indices, as defined by 'inds', however, we
         # also need to do a sort, since get_variable_values returns the values in
         # the global ordering.
-        assert np.allclose(model.initial_values[np.sort(inds)], retrieved_vals)
+        np.testing.assert_allclose(model.initial_values[np.sort(inds)], retrieved_vals)
     # The time step solution should not have been updated
     retrieved_vals_state = equation_system.get_variable_values(
         variables, time_step_index=0
     )
-    assert np.allclose(model.initial_values[np.sort(inds)], retrieved_vals_state)
+    np.testing.assert_allclose(
+        model.initial_values[np.sort(inds)], retrieved_vals_state
+    )
 
     # Set values again, this time also to the time step solutions.
     if iterate:
@@ -730,7 +739,7 @@ def test_set_get_methods(
         variables, time_step_index=0
     )
 
-    assert np.allclose(vals, retrieved_vals_state)
+    np.testing.assert_allclose(vals, retrieved_vals_state)
 
     # Set new values without setting additive to True. This should overwrite the old
     # values.
@@ -746,10 +755,10 @@ def test_set_get_methods(
         )
     # Iterate has either been updated, or it still has the initial value
     if iterate:
-        assert np.allclose(new_vals, retrieved_vals2)
+        np.testing.assert_allclose(new_vals, retrieved_vals2)
     else:
         # This was fetched from the stored time step solutions, which still has vals
-        assert np.allclose(vals, retrieved_vals2)
+        np.testing.assert_allclose(vals, retrieved_vals2)
 
     # Set values to time step solutions. This should overwrite the old values.
     if iterate:
@@ -761,7 +770,7 @@ def test_set_get_methods(
     retrieved_vals_state_2 = equation_system.get_variable_values(
         variables, time_step_index=0
     )
-    assert np.allclose(new_vals, retrieved_vals_state_2)
+    np.testing.assert_allclose(new_vals, retrieved_vals_state_2)
 
     # Set the values again, this time with additive=True. This should double the
     # retrieved values.
@@ -778,10 +787,10 @@ def test_set_get_methods(
         )
 
     if iterate:
-        assert np.allclose(2 * new_vals, retrieved_vals3)
+        np.testing.assert_allclose(2 * new_vals, retrieved_vals3)
     else:
         # This was fetched from stored time step solutions, which still has new_vals
-        assert np.allclose(new_vals, retrieved_vals3)
+        np.testing.assert_allclose(new_vals, retrieved_vals3)
 
     # Set to time step solutions, with additive=True. This should double the retrieved
     if iterate:
@@ -795,7 +804,7 @@ def test_set_get_methods(
     retrieved_vals_state_3 = equation_system.get_variable_values(
         variables, time_step_index=0
     )
-    assert np.allclose(2 * new_vals, retrieved_vals_state_3)
+    np.testing.assert_allclose(2 * new_vals, retrieved_vals_state_3)
 
     # Test storage of multiple values of time step and iterate solutions from here and
     # down. In practice this means checking that the functionality of shifting
@@ -806,7 +815,7 @@ def test_set_get_methods(
         # Helper method to retrieve values from time step solutions and check that they
         # are as expected.
         for ind, val in enumerate(known_values):
-            assert np.allclose(
+            np.testing.assert_allclose(
                 equation_system.get_variable_values(variables, time_step_index=ind), val
             )
 
@@ -849,7 +858,7 @@ def test_set_get_methods(
         variables, time_step_index=2
     )
 
-    assert np.allclose(retrieved_set_ind_vals2, vals2)
+    np.testing.assert_allclose(retrieved_set_ind_vals2, vals2)
 
 
 @pytest.mark.parametrize(
@@ -891,7 +900,7 @@ def test_projection_matrix(model: EquationSystemMockModel, var_names):
         np.arange(model.equation_system.num_dofs()), removed_dofs
     )
 
-    assert np.allclose(proj.indices, remaining_dofs)
+    np.testing.assert_allclose(proj.indices, remaining_dofs)
 
 
 def test_set_remove_equations(model: EquationSystemMockModel):
@@ -924,7 +933,7 @@ def test_set_remove_equations(model: EquationSystemMockModel):
     equation_subdomain_blocks = (
         equation_system.equation_indexer.equation_image_space_composition
     )
-    assert np.allclose(
+    np.testing.assert_allclose(
         equation_subdomain_blocks[model.eq_single_subdomain.name][model.sd_top],
         np.arange(model.sd_top.num_cells * dof_info_subdomain[GridEntity.cells]),
     )
@@ -941,7 +950,7 @@ def test_set_remove_equations(model: EquationSystemMockModel):
     )
     offset = 0
     for sd in model.subdomains:
-        assert np.allclose(
+        np.testing.assert_allclose(
             equation_subdomain_blocks[model.eq_all_subdomains.name][sd],
             offset + np.arange(sd.num_cells * dof_info_subdomain[GridEntity.cells]),
         )
@@ -957,7 +966,7 @@ def test_set_remove_equations(model: EquationSystemMockModel):
     )
     offset = 0
     for intf in model.interfaces:
-        assert np.allclose(
+        np.testing.assert_allclose(
             equation_subdomain_blocks[model.eq_all_interfaces.name][intf],
             offset + np.arange(intf.num_cells * dof_info_interface[GridEntity.cells]),
         )
@@ -986,7 +995,7 @@ def test_set_remove_equations(model: EquationSystemMockModel):
 
     offset = 0
     for intf in model.interfaces:
-        assert np.allclose(
+        np.testing.assert_allclose(
             equation_subdomain_blocks[model.eq_all_interfaces.name][intf],
             offset + np.arange(intf.num_cells * dof_all_interfaces[GridEntity.cells]),
         )
@@ -1003,7 +1012,7 @@ def test_set_remove_equations(model: EquationSystemMockModel):
 
     offset = 0
     for intf in model.interfaces:
-        assert np.allclose(
+        np.testing.assert_allclose(
             equation_subdomain_blocks[model.eq_all_interfaces.name][intf],
             offset + np.arange(intf.num_cells * dof_all_interfaces[GridEntity.cells]),
         )
@@ -1154,7 +1163,7 @@ def test_parse_single_equation(model: EquationSystemMockModel):
         # The numbering of the subdomanis in the EquationSystem is the same as that of
         # the MixedDimensionalGrid, thus the indices associated with this subdomain
         # will be 0-offset.
-        assert np.allclose(
+        np.testing.assert_allclose(
             get_restriction_dofs(restriction_2), np.arange(model.sd_top.num_cells)
         )
 
@@ -1165,7 +1174,7 @@ def test_parse_single_equation(model: EquationSystemMockModel):
         # be linear.
         eq_def = {eq_or_name: model.subdomains[::-1]}
         restriction_3 = equation_system._parse_equations(eq_def)
-        assert np.allclose(
+        np.testing.assert_allclose(
             get_restriction_dofs(restriction_3),
             np.arange(model.mdg.num_subdomain_cells()),
         )
@@ -1296,7 +1305,7 @@ def test_assemble(
 
     # Check that the residual vector is the same regardless of whether the Jacobian
     # is evaluated or not.
-    assert np.allclose(b_sub, b_sub_only_rhs)
+    np.testing.assert_allclose(b_sub, b_sub_only_rhs)
 
     # Get active rows and columns. If eq_names is None, all rows should be included.
     # If equation list is set to empty list, no indices are included.
@@ -1326,7 +1335,7 @@ def test_assemble(
     cols = np.unique(cols)
 
     # Check matrix and vector items
-    assert np.allclose(b_sub, model.b[rows])
+    np.testing.assert_allclose(b_sub, model.b[rows])
     assert pp.test_utils.arrays.compare_matrices(A_sub, model.A[rows][:, cols])
 
     # The restricted linear system comes with indexers local to it. Check that they
@@ -1456,7 +1465,7 @@ def test_assemble_ignores_empty_equations(model: EquationSystemMockModel):
     A = linear_system.matrix
     assert A is not None
     b = linear_system.rhs
-    assert np.allclose(b, b_ref)
+    np.testing.assert_allclose(b, b_ref)
     assert pp.test_utils.arrays.compare_matrices(A, A_ref)
 
     # Check bookkeeping does not suddenly include the empty equation.

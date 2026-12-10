@@ -149,24 +149,24 @@ def test_partial_discretization_specified_nodes(
     ):
         if isinstance(partial, dict):
             for key in partial.keys():
-                assert np.allclose(
+                np.testing.assert_allclose(
                     partial[key].todense()[active_faces_nd],
                     full[key].todense()[active_faces_nd],
                 )
             # For partial update, only the active faces should be nonzero. Force these
             # to zero and check that the rest is zero.
             _fvutils.remove_nonlocal_contribution(active_faces_nd, 1, partial[key])
-            assert np.allclose(partial[key].data, 0)
+            np.testing.assert_allclose(partial[key].data, 0)
 
         else:
-            assert np.allclose(
+            np.testing.assert_allclose(
                 partial.todense()[active_faces_nd],
                 full.todense()[active_faces_nd],
             )
             # For partial update, only the active faces should be nonzero. Force these
             # to zero and check that the rest is zero.
             _fvutils.remove_nonlocal_contribution(active_faces_nd, 1, partial)
-            assert np.allclose(partial.data, 0)
+            np.testing.assert_allclose(partial.data, 0)
     # Compare scalar matrices
     for partial, full in zip(
         [
@@ -178,24 +178,24 @@ def test_partial_discretization_specified_nodes(
     ):
         if isinstance(partial, dict):
             for key in partial.keys():
-                assert np.allclose(
+                np.testing.assert_allclose(
                     partial[key].todense()[cell_id],
                     full[key].todense()[cell_id],
                 )
             # For partial update, only the active cells should be nonzero. Force these
             # to zero and check that the rest is zero.
             _fvutils.remove_nonlocal_contribution(active_cells, 1, partial[key])
-            assert np.allclose(partial[key].data, 0)
+            np.testing.assert_allclose(partial[key].data, 0)
 
         else:
-            assert np.allclose(
+            np.testing.assert_allclose(
                 partial.todense()[cell_id],
                 full.todense()[cell_id],
             )
             # For partial update, only the active cells should be nonzero. Force these
             # to zero and check that the rest is zero.
             _fvutils.remove_nonlocal_contribution(active_cells, 1, partial)
-            assert np.allclose(partial.data, 0)
+            np.testing.assert_allclose(partial.data, 0)
 
 
 def test_split_discretization_into_parts():

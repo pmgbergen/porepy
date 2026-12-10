@@ -316,6 +316,39 @@ def set_model_params():
     schedule = schedule[:schedule_length]
     injection_pressures = injection_pressures[:schedule_length]
 
+    # Time step control, with one interval per schedule point. The same constraint on
+    # nonlinear iterations is used throughout, allowing more iterations than default
+    # and a more aggressive relaxation.
+    constraint = pp.time_stepper.TargetNonlinearIterations(
+        iter_min=6, iter_max=10, decrease_factor=0.5, increase_factor=1.8
+    )
+    intervals = [
+        pp.time_stepper.TimeInterval.create(
+            t_start=t_start,
+            dt_start=dt_init,
+            constraints=[constraint],
+            dt_min=0.1 * pp.HOUR,
+            dt_max=max(pp.YEAR, dt_init),
+        )
+        for t_start in schedule[:-1]
+    ]
+    if len(intervals) > 1:
+        # At the start of injection, the well BCs switch from closed (Neumann) to
+        # prescribed pressure (Dirichlet). The resulting abrupt change requires time
+        # steps of the order of a minute for the nonlinear solver to converge. Starting
+        # with a small time step avoids repeated failed attempts with large ones.
+        intervals[1] = pp.time_stepper.TimeInterval.create(
+            t_start=schedule[1],
+            dt_start=10 * pp.SECOND,
+            constraints=[constraint],
+            dt_min=pp.SECOND,
+            dt_max=max(pp.YEAR, dt_init),
+            name="Injection start",
+        )
+    time_manager = pp.TimeManager(
+        schedule=pp.time_stepper.Schedule(intervals=intervals, t_end=schedule[-1])
+    )
+
     # Define domain sizes (x, y, z) and fracture size.
     length_scale = 1e3  # [m]
     fracture_size = 0.2  # [-], fraction of length_scale
@@ -326,14 +359,7 @@ def set_model_params():
     # :class:`GeothermalReservoirWellBCs` for other options.
     model_params = {
         # Set time manager.
-        "time_manager": pp.TimeManager(
-            schedule=schedule,
-            dt_init=dt_init,
-            constant_dt=False,
-            dt_min_max=(0.1 * pp.HOUR, max(pp.YEAR, dt_init)),
-            iter_optimal_range=(6, 10),  # Allow more iterations than default.
-            iter_relax_factors=(0.5, 1.8),  # More aggressive relaxation
-        ),
+        "time_manager": time_manager,
         # Set physical parameters.
         "lithostatic_stress_multipliers": np.array([0.8, 1.2, 1.0]),
         "injection_well_temperatures": 300.00,

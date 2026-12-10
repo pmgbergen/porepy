@@ -32,7 +32,7 @@ Function = pp.ad.Function
 
 if TYPE_CHECKING:
     number = pp.number
-    ArrayType = TypeVar("ArrayType", pp.ad.AdArray, np.ndarray)
+    ArrayType = TypeVar("ArrayType", pp.ad.AdArrayBase, np.ndarray)
 
 
 class DisplacementJump(pp.PorePyModel):
@@ -1430,7 +1430,7 @@ class AdTpfaFlux(pp.PorePyModel):
             # Define the Ad function for the flux, including the impact of boundary
             # conditions internal and external.
             target = OperatorSpace.from_domains(domains, {GridEntity.faces: 1})
-            flux_p = pp.ad.Function(
+            flux_p = pp.ad.Function(  # type: ignore[type-var]
                 # Mypy raises an error here since functool.partial returns a 'partial',
                 # while pp.ad.Function expects a Callable. partial.__call__ is a
                 # Callable, and we know this is the way the function will be evaluated
@@ -1443,7 +1443,7 @@ class AdTpfaFlux(pp.PorePyModel):
                 target=target,
             )(t_f, potential_difference, potential(domains), t_bnd, boundary_value)
             # Define the Ad function for the vector source
-            vector_source_d = Function(
+            vector_source_d = Function(  # type: ignore[type-var]
                 partial(  # type: ignore[arg-type]
                     self.__mpfa_vector_source_discretization, base_discr
                 ),
@@ -1536,7 +1536,7 @@ class AdTpfaFlux(pp.PorePyModel):
             # Approximate the derivative of the transmissibility matrix with respect to
             # permeability by a Tpfa-style discretization.
             space = OperatorSpace.from_domains(subdomains, {GridEntity.faces: 1})
-            boundary_value_contribution = Function(
+            boundary_value_contribution = Function(  # type: ignore[type-var]
                 # See comment in diffusive_flux method for explanation why the type
                 # ignore is needed.
                 partial(  # type: ignore[arg-type]
@@ -1617,14 +1617,14 @@ class AdTpfaFlux(pp.PorePyModel):
         #   t = n_r^T e_s K_rs / dist
         #
         # where the point is that, by right multiplying the permeability tensor, this
-        # can be represented as an Ad operator (which upon parsing will be an AdArray
-        # which only can be right multiplied). The below code implements this
-        # formulation. The full transmissibility matrix is obtained by taking the
-        # harmonic mean of the two half-face transmissibilities on each face.
+        # can be represented as an Ad operator (which upon parsing will be a
+        # SparseJacAdArray which only can be right multiplied). The below code
+        # implements this formulation. The full transmissibility matrix is obtained by
+        # taking the harmonic mean of the two half-face transmissibilities on each face.
 
         # The cell-wise permeability tensor is represented as an Ad operator which
-        # evaluates to an AdArray with 9 * n_cells entries. Also scale with specific
-        # volume.
+        # evaluates to a SparseJacAdArray with 9 * n_cells entries. Also scale with
+        # specific volume.
         basis = self.basis(subdomains, dim=9, domain_type=pp.ad.DomainType.subdomains)
         volumes = pp.ad.sum_operator_list(
             [e @ self.specific_volume(subdomains) for e in basis]
@@ -1712,19 +1712,19 @@ class AdTpfaFlux(pp.PorePyModel):
         Parameters:
             base_discr: Base discretization of the flux. T_f: Transmissibility matrix.
             T_f: Tpfa-style transmissibilities on the internal faces, represented as
-                either an AdArray or a numpy array, depending on whether the method is
-                called for Jacbian evaluation or not.
+                either an Ad array or a numpy array, depending on whether the
+                method is called for Jacbian evaluation or not.
             p_diff: Difference in potential between the two cells on either side of the
                 face.
             p: Cell potential.
             T_bnd: Tpfa-style transmissibilities on the boundary faces, represented as
-                either an AdArray or a numpy array.
+                either an Ad array or a numpy array.
             bv: Boundary value, including contributions from both external boundaries
                 and internal boundaries.
 
         Returns:
-            AdArray with value and Jacobian matrix representing the flux associated with
-                the potential difference.
+            SparseJacAdArray with value and Jacobian matrix representing the flux
+                associated with the potential difference.
 
         """
         # NOTE: Keep in mind that this functions will be evaluated in forward mode, thus
@@ -1736,22 +1736,27 @@ class AdTpfaFlux(pp.PorePyModel):
         base_bound_flux = base_discr.bound_flux().parse(self.mdg)
         # If the function has been called using .value, p is a numpy array and we pass
         # only the value.
-        if not isinstance(p, pp.ad.AdArray):
+        if not isinstance(p, pp.ad.AdArrayBase):
             return base_flux @ p + base_bound_flux @ bv
-        # Otherwise, at the time of evaluation, p will be an AdArray, thus we can access
-        # its val and jac attributes.
+        # Otherwise, at the time of evaluation, p will be an Ad array, thus we can
+        # access its val and sparse_jac attributes. The Jacobian must be taken in the
+        # sparse representation, since the discretization matrices mix degrees of
+        # freedom from different cells.
         val = base_flux @ p.val + base_bound_flux @ bv.val
-        jac = base_flux @ p.jac + base_bound_flux @ bv.jac
+        jac = base_flux @ p.sparse_jac + base_bound_flux @ bv.sparse_jac
 
-        if hasattr(T_f, "jac"):
+        if isinstance(T_f, pp.ad.AdArrayBase):
             # Add the contribution to the Jacobian matrix from the derivative of the
             # transmissibility matrix times the pressure difference, and similarly for
             # boundary face transmissibilities and the boundary values. To see why this
             # is correct, it may be useful to consider the flux over a single face
             # (corresponding to one row in the Jacobian matrix).
-            jac += sps.diags(p_diff.val) @ T_f.jac + sps.diags(bv.val) @ T_bnd.jac
+            jac += (
+                sps.diags(p_diff.val) @ T_f.sparse_jac
+                + sps.diags(bv.val) @ T_bnd.sparse_jac
+            )
 
-        return pp.ad.AdArray(val, jac)
+        return pp.ad.SparseJacAdArray(val, jac)
 
     def __mpfa_vector_source_discretization(
         self,
@@ -1780,8 +1785,8 @@ class AdTpfaFlux(pp.PorePyModel):
             vs: Vector source.
 
         Returns:
-            AdArray with value and Jacobian matrix representing the flux associated with
-            the vector source.
+            SparseJacAdArray with value and Jacobian matrix representing the flux
+            associated with the vector source.
 
         """
         # NOTE: Keep in mind that this functions will be evaluated in forward mode, thus
@@ -1792,8 +1797,8 @@ class AdTpfaFlux(pp.PorePyModel):
         base_discr_vector_source = base_discr.vector_source().parse(self.mdg)
 
         # Composing the full expression for the vector source term is a bit tricky, as
-        # any of the three arguments may be either a numpy array or an AdArray. We need
-        # to handle all combinations of these cases.
+        # any of the three arguments may be either a numpy array or an Ad array.
+        # We need to handle all combinations of these cases.
         #
         # First, we check if any of the arguments are numpy arrays, which would
         # correspond to the case where the Operator is evaluated for its residual only.
@@ -1808,11 +1813,12 @@ class AdTpfaFlux(pp.PorePyModel):
             # discretization.
             return base_discr_vector_source @ vs
 
-        # We now know that the return value should be an AdArray, and we need to compute
-        # the Jacobian as well as the value. However, the type of vs (thus vs_diff) can
-        # still be either numpy array or AdArray: The former corresponds to a constant
-        # vector source, the latter to a vector source that depends on the primary
-        # variable (e.g., a non-constant density in a gravity term). We need to unify
+        # We now know that the return value should be a SparseJacAdArray, and we need to
+        # compute the Jacobian as well as the value. However, the type of vs (thus
+        # vs_diff) can still be either numpy array or Ad array: The former
+        # corresponds to a constant vector source, the latter to a vector source that
+        # depends on the primary variable (e.g., a non-constant density in a gravity
+        # term). We need to unify
         # these cases:
         if isinstance(vs, np.ndarray):
             # If this is broken, something really weird is going on.
@@ -1824,24 +1830,25 @@ class AdTpfaFlux(pp.PorePyModel):
             num_cols = self.equation_system.num_dofs()
             vs_jac = sps.csr_matrix((num_rows, num_cols))
         else:
-            # The value is an AdArray, and we can access its val and jac attributes.
+            # The value is an Ad array, and we can access its val and sparse_jac
+            # attributes.
             vs_val = vs.val
             vs_diff_val = vs_diff.val
-            vs_jac = vs.jac
+            vs_jac = vs.sparse_jac
 
-        # The value is an AdArray, and we need to compute the Jacobian as well as the
-        # value.
+        # The value is a SparseJacAdArray, and we need to compute the Jacobian as well
+        # as the value.
         val = base_discr_vector_source @ vs_val
         # The contribution from differentiating the vector source term to the Jacobian
         # of the flux.
         jac = base_discr.vector_source().parse(self.mdg) @ vs_jac
 
-        if hasattr(T_f, "jac"):
+        if isinstance(T_f, pp.ad.AdArrayBase):
             # Add the contribution to the Jacobian matrix from the derivative of the
             # transmissibility matrix times the vector source difference.
-            jac += sps.diags(vs_diff_val) @ T_f.jac
+            jac += sps.diags(vs_diff_val) @ T_f.sparse_jac
 
-        return pp.ad.AdArray(val, jac)
+        return pp.ad.SparseJacAdArray(val, jac)
 
     def __mpfa_bound_pressure_discretization(
         self,
@@ -1871,7 +1878,8 @@ class AdTpfaFlux(pp.PorePyModel):
             external_bc: External boundary conditions.
 
         Returns:
-            AdArray with value and Jacobian matrix representing the reconstructed
+            SparseJacAdArray with value and Jacobian matrix representing the
+            reconstructed
                 pressure trace.
 
         """
@@ -1879,24 +1887,24 @@ class AdTpfaFlux(pp.PorePyModel):
         # the inputs are not Ad-operators, but numerical values.
 
         # We know that base_discr.bound_pressure_face is a sparse matrix, so we can call
-        # parse directly. At the time of evaluation, internal_flux will be an AdArray,
-        # thus we can access its val and jac attributes, while external_flux is a numpy
-        # array.
+        # parse directly. At the time of evaluation, internal_flux will be an Ad
+        # array, thus we can access its val and sparse_jac attributes, while
+        # external_flux is a numpy array.
         base_term = base_discr.bound_pressure_face().parse(self.mdg)
         # The value is the standard product of the matrix and boundary values.
 
         # If the function has been called using .value, p is a numpy array and we pass
         # only the value.
-        if not isinstance(internal_flux, pp.ad.AdArray):
+        if not isinstance(internal_flux, pp.ad.AdArrayBase):
             return base_term @ (internal_flux + external_bc)
 
-        # Otherwise, at the time of evaluation, internal_flux will be an AdArray, thus
-        # we can access its val and jac attributes.
+        # Otherwise, at the time of evaluation, internal_flux will be an Ad array, thus
+        # we can access its val and sparse_jac attributes.
 
-        # EK: Testing revealed a case where the external_bc was an AdArray. The precise
-        # reason for this is not clear (it could be a straightforward result of the
-        # rules of parsing), but to cover all cases, we do a if-else here.
-        if isinstance(external_bc, pp.ad.AdArray):
+        # EK: Testing revealed a case where the external_bc was an Ad array. The
+        # precise reason for this is not clear (it could be a straightforward result of
+        # the rules of parsing), but to cover all cases, we do a if-else here.
+        if isinstance(external_bc, pp.ad.AdArrayBase):
             external_bc_val = external_bc.val
         else:
             external_bc_val = external_bc
@@ -1907,9 +1915,9 @@ class AdTpfaFlux(pp.PorePyModel):
         # The Jacobian matrix has one term corresponding to the standard (e.g.,
         # non-differentiable FV) discretization. No need to add the external boundary
         # values, as they should not be differentiated.
-        jac = base_term @ internal_flux.jac
+        jac = base_term @ internal_flux.sparse_jac
 
-        if hasattr(bound_pressure_face, "jac"):
+        if isinstance(bound_pressure_face, pp.ad.AdArrayBase):
             # If the permeability, thus the pressure reconstruction operator, has a
             # Jacobian, add its contribution. For external Dirichlet boundaries, the
             # Jacobian is zero (the element is constant 1), thus these faces give no
@@ -1917,10 +1925,11 @@ class AdTpfaFlux(pp.PorePyModel):
             # boundaries, as well as from internal boundaries (which are always
             # Neumann).
             jac += (
-                sps.diags(internal_flux.val + external_bc_val) @ bound_pressure_face.jac
+                sps.diags(internal_flux.val + external_bc_val)
+                @ bound_pressure_face.sparse_jac
             )
 
-        return pp.ad.AdArray(val, jac)
+        return pp.ad.SparseJacAdArray(val, jac)
 
 
 class DarcysLawAd(AdTpfaFlux):
