@@ -1080,3 +1080,103 @@ def test_cap_increment_to_bounds_of_restricted_problem(
     capped = solver.cap_increment_to_bounds(bounded_model, increment)
 
     assert np.array_equal(capped, [73.0, -27.0, 10.0, -27.0])
+
+
+class ColdInflowModel(pp.MassAndEnergyBalance):
+    """Water at 280 K driven by a pressure difference into rock at 350 K.
+
+    The first Newton update of a long time step sends the temperature several
+    1e5 K out of range, as when a well opens, and the step fails without bounds. The
+    extremes of every Newton iterate are recorded.
+
+    """
+
+    def __init__(self, params: dict) -> None:
+        super().__init__(params)
+        self.iterate_extremes: list[tuple[float, float]] = []
+
+    def _west_and_east(self, sd: pp.Grid) -> np.ndarray:
+        sides = self.domain_boundary_sides(sd)
+        return sides.west | sides.east
+
+    def bc_type_darcy_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_type_fluid_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_type_fourier_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_type_enthalpy_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self._west_and_east(sd), "dir")
+
+    def bc_values_pressure(self, bg: pp.BoundaryGrid) -> np.ndarray:
+        values = np.full(bg.num_cells, self.reference_variable_values.pressure)
+        values[self.domain_boundary_sides(bg).west] = 5e6
+        return values
+
+    def bc_values_temperature(self, bg: pp.BoundaryGrid) -> np.ndarray:
+        values = np.full(bg.num_cells, self.reference_variable_values.temperature)
+        values[self.domain_boundary_sides(bg).west] = 280.0
+        return values
+
+    def after_nonlinear_iteration(
+        self,
+        nonlinear_increment: np.ndarray,
+        updated_variables: Optional[list[pp.ad.Variable]] = None,
+    ) -> None:
+        super().after_nonlinear_iteration(nonlinear_increment, updated_variables)
+        temperature = self.equation_system.get_variable_values(
+            ["temperature"], iterate_index=0
+        )
+        self.iterate_extremes.append((temperature.min(), temperature.max()))
+
+
+def test_bounds_carry_newton_through_a_cold_inflow():
+    """With temperature bounds, Newton converges on a step whose first update would
+    leave the admissible range by orders of magnitude, and no iterate leaves it.
+
+    A failure to converge means the capping or its convergence hold breaks a Newton
+    loop it should rescue; an iterate outside the bounds means the cap is bypassed;
+    no iterate on a bound means the model no longer exercises the cap.
+
+    """
+    lower, upper = 273.16, 647.0
+    params = {
+        "material_constants": {
+            "fluid": pp.FluidComponent(
+                compressibility=1e-8,
+                thermal_expansion=1e-3,
+                viscosity=1e-3,
+                density=1e3,
+                specific_heat_capacity=4e3,
+                thermal_conductivity=0.6,
+            ),
+            "solid": pp.SolidConstants(
+                permeability=1e-12,
+                porosity=0.2,
+                density=2.6e3,
+                specific_heat_capacity=800.0,
+                thermal_conductivity=2.0,
+            ),
+        },
+        "reference_variable_values": pp.ReferenceVariableValues(
+            pressure=1e6, temperature=350.0
+        ),
+        "meshing_arguments": {"cell_size": 0.5},
+        "time_manager": pp.TimeManager([0.0, 1e5], 1e5, constant_dt=True),
+        "times_to_export": [],
+        "variable_bounds": {"temperature": (lower, upper), "pressure": (0.0, np.inf)},
+    }
+    model = ColdInflowModel(params)
+    # Pressures are in Pa, so the default absolute tolerances are below round-off.
+    solver_params = {"nl_convergence_inc_atol": 1e-6, "nl_convergence_res_atol": 1e-6}
+
+    pp.run_time_dependent_model(model, solver_params)
+
+    extremes = np.array(model.iterate_extremes)
+    assert np.all(extremes >= lower) and np.all(extremes <= upper)
+    assert np.any(extremes == lower) and np.any(extremes == upper)
+    final_min, final_max = extremes[-1]
+    assert lower < final_min and final_max < upper
