@@ -75,6 +75,7 @@ def test_linear_convergence(depth: int, max_iter: int) -> None:
     assert num_iter <= max_iter
     assert np.allclose(x, x_exact, atol=1e-8)
 
+
 def test_full_depth_beats_plain_iteration() -> None:
     """With depth equal to the dimension, AA on a linear problem is like
     GMRES and should need fewer iterations than plain fixed-point iteration.
