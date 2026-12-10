@@ -549,7 +549,7 @@ class _InterfacePairTerms(NamedTuple):
     """Mortar-to-secondary-cell projection of the interface flux."""
 
 
-def _phase_density_weight(z: pp.ad.AdArray) -> pp.ad.AdArray:
+def _phase_density_weight(z: pp.ad.AdArrayBase) -> pp.ad.AdArrayBase:
     """Density weight ``m = H(z)``, with ``H`` the Heaviside function and
     ``H(0) = 1/2``. The Jacobian is zero."""
     return pp.ad.heaviside(0.5, z)
