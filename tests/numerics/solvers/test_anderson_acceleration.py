@@ -105,8 +105,8 @@ def test_nonlinear_convergence() -> None:
 def test_iteration_zero_resets_history() -> None:
     """Calling ``apply`` with ``iteration=0`` resets the history and returns gk.
 
-    At iteration 0, ``apply`` calls ``reset`` (setting ``Fk`` and ``Gk`` to 0 
-    and resets the history depth ``mk`` to 0). 
+    At iteration 0, ``apply`` calls ``reset`` (setting ``Fk`` and ``Gk`` to 0
+    and resets the history depth ``mk`` to 0).
     The previous stored ``fk`` and ``gk`` are overwritten.
     Since ``_fixed_point_iterate`` passes ``iteration=0`` on its first call
     to ``apply``, every run starts from an empty history. Reusing the same
