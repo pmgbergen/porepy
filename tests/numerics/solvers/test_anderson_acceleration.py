@@ -19,6 +19,7 @@ def _linear_problem(
     n: int = 6, rho: float = 0.9, seed: int = 42
 ) -> tuple[FixedPointMap, np.ndarray]:
     """FPI g(x) = A x + b with known fixed point."""
+    np.random.seed(42)
     rng = np.random.default_rng(seed)
     M = rng.standard_normal((n, n))
     A = rho * M / np.linalg.norm(M, 2)
@@ -53,16 +54,26 @@ def _fixed_point_iterate(
     return x, max_iter
 
 
-@pytest.mark.parametrize("depth", [1, 3, 6])
-def test_linear_convergence(depth: int) -> None:
-    """AA converges to the fixed point of a contractive FPI."""
+@pytest.mark.parametrize(
+    "depth, max_iter",
+    [
+        (1, 50),  # Observed: 35 iterations.
+        (3, 25),  # Observed: 17 iterations.
+        (6, 10),  # Observed: 7 = n + 1, as expected since full-depth AA ~ GMRES.
+    ],
+)
+def test_linear_convergence(depth: int, max_iter: int) -> None:
+    """AA converges to the fixed point of a contractive FPI.
+
+    The iteration bounds are based on observed counts, with a margin.
+
+    """
     n = 6
     g, x_exact = _linear_problem(n)
     aa = AndersonAcceleration(dimension=n, depth=depth)
     x, num_iter = _fixed_point_iterate(g, np.zeros(n), aa)
-    assert num_iter < 1000
+    assert num_iter <= max_iter
     assert np.allclose(x, x_exact, atol=1e-8)
-
 
 def test_full_depth_beats_plain_iteration() -> None:
     """With depth equal to the dimension, AA on a linear problem is like
@@ -83,11 +94,11 @@ def test_full_depth_beats_plain_iteration() -> None:
 def test_nonlinear_convergence() -> None:
     """AA converges for g(x) = cos(x)."""
     n = 4
-    dottie = 0.7390851332151607  # Unique fixed point of cos.
+    exact_FP = 0.7390851332151607  # Unique fixed point of cos.
     aa = AndersonAcceleration(dimension=n, depth=3)
     x, num_iter = _fixed_point_iterate(np.cos, np.linspace(0, 1, n), aa)
     assert num_iter < 1000
-    assert np.allclose(x, dottie, atol=1e-8)
+    assert np.allclose(x, exact_FP, atol=1e-8)
 
 
 def test_iteration_zero_resets_history() -> None:
@@ -113,6 +124,7 @@ def test_iteration_zero_resets_history() -> None:
 def test_depth_is_capped() -> None:
     """The history never grows beyond the requested depth."""
     n, depth = 5, 2
+    np.random.seed(42)
     rng = np.random.default_rng(0)
     aa = AndersonAcceleration(dimension=n, depth=depth)
     for k in range(10):
