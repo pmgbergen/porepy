@@ -301,7 +301,7 @@ def test_convergence_info_history():
         assert len(history["crit2"][key]) == 2
 
     # Check values.
-    assert np.allclose(history["crit1"], [1.0, 0.1])
+    np.testing.assert_allclose(history["crit1"], [1.0, 0.1])
     assert DeepDiff(history["crit2"], {"v1": [2.0, 0.2], "v2": [1.0, 0.1]}) == {}
 
 

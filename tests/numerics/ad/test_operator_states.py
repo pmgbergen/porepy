@@ -157,7 +157,7 @@ class TestTimeDependentAndIterative:
         vals_rec = [self.equation_system.evaluate(v) for v in vars_rec]
 
         for v_e, v_r in zip(vals_exp, vals_rec):
-            assert np.allclose(v_e, v_r)
+            np.testing.assert_allclose(v_e, v_r)
 
 
 operator_types = ["dense", "variable", "combined"]
@@ -396,4 +396,4 @@ class TestReferenceOperator:
         op = self._operator_to_state(op_type, "current")
         ref_increment = pp.ad.time_increment(op.reference())
         val_ref_increment = self.equation_system.evaluate(ref_increment)
-        assert np.allclose(val_ref_increment, 0.0)
+        np.testing.assert_allclose(val_ref_increment, 0.0)

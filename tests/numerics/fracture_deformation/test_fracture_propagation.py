@@ -493,15 +493,15 @@ class TestFaceSplittingHostGrid:
 
         cv = np.append(cv, new_cell_volumes)
 
-        assert np.allclose(g.cell_volumes, cv)
+        np.testing.assert_allclose(g.cell_volumes, cv)
 
         proj = mdg.subdomain_data(g)["tangential_normal_projection"]
         assert proj.normals.shape[1] == g.num_cells
         assert np.logical_or(np.all(proj.normals[2] < 0), np.all(proj.normals[2] > 0))
 
         hit = np.logical_and(g.face_centers[0] > 1.1, g.face_centers[0] < 1.9)
-        assert np.allclose(g.face_areas[hit], np.sqrt(2))
-        assert np.allclose(g.face_areas[np.logical_not(hit)], 1)
+        np.testing.assert_allclose(g.face_areas[hit], np.sqrt(2))
+        np.testing.assert_allclose(g.face_areas[np.logical_not(hit)], 1)
 
         assert num_nodes == gh.num_nodes
 
@@ -951,7 +951,7 @@ class TestVariableMappingInitializationUnderPropagation:
                 # True values for 1d (both grid and iterate)
                 truth_1d = np.r_[val_1d_prev[g], extended_1d]
                 truth_iterate = np.r_[val_1d_iterate_prev[g], extended_1d]
-                assert np.allclose(x_1d, truth_1d)
+                np.testing.assert_allclose(x_1d, truth_1d)
 
                 # Also check that pp.TIME_STEP_SOLUTIONS and ITERATE has been correctly
                 # updated

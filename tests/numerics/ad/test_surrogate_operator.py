@@ -251,9 +251,9 @@ def test_secondary_operators(
 
     # Assert operator fetches the right values uppon evaluation
     if on_intf:
-        assert np.allclose(sop_val.val, expr.interface_values)
+        np.testing.assert_allclose(sop_val.val, expr.interface_values)
     else:
-        assert np.allclose(sop_val.val, expr.subdomain_values)
+        np.testing.assert_allclose(sop_val.val, expr.subdomain_values)
 
     # The jacobians of the variables are identity blocks
     # The Jacobian of the secondary operator must be the sum of respective identities
