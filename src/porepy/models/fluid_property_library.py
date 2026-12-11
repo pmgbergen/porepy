@@ -319,7 +319,9 @@ class FluidMobility(pp.PorePyModel):
         self, phase: pp.Phase, domains: pp.SubdomainsOrBoundaries
     ) -> pp.ad.Operator:
         r"""Phase mass mobility :math:`\lambda_j = \rho_j k_r(s_j) / \mu_j`, the
-        phase density times :meth:`phase_mobility`."""
+        phase density times :meth:`phase_mobility`.
+
+        """
         m = phase.density(domains) * self.phase_mobility(phase, domains)
         m.set_name(f"phase_mass_mobility_{phase.name}")
         return m
@@ -504,7 +506,9 @@ class FluidMobility(pp.PorePyModel):
 _TOTAL_MOBILITY_FLOOR = 1.0e-15
 r"""The constant :math:`\varepsilon` in the denominator of the mobility-product
 buoyancy flux, see :class:`FluidBuoyancy`. It keeps the denominator positive where
-all phase mobilities vanish."""
+all phase mobilities vanish.
+
+"""
 
 
 class _PairBuoyancyTerms(NamedTuple):
@@ -516,10 +520,14 @@ class _PairBuoyancyTerms(NamedTuple):
     """Fractional mobility of ``δ``, upwinded in the ``δ`` direction."""
     lambda_upwind: Optional[pp.ad.Operator]
     """The face total mobility of the pair, see :class:`FluidBuoyancy`. ``None`` in the
-    fractional-flow form."""
+    fractional-flow form.
+
+    """
     l_delta_upwind: Optional[pp.ad.Operator]
     """Mass mobility of ``δ``, upwinded in the ``δ`` direction. ``None`` in the
-    fractional-flow form."""
+    fractional-flow form.
+
+    """
 
 
 class _InterfacePairTerms(NamedTuple):
@@ -545,7 +553,9 @@ class _InterfacePairTerms(NamedTuple):
 
 def _phase_density_weight(z: pp.ad.AdArrayBase) -> pp.ad.AdArrayBase:
     """Density weight ``m = H(z)``, with ``H`` the Heaviside function and
-    ``H(0) = 1/2``. The Jacobian is zero."""
+    ``H(0) = 1/2``. The Jacobian is zero.
+
+    """
     return pp.ad.heaviside(0.5, z)
 
 
@@ -1107,7 +1117,9 @@ class FluidBuoyancy(pp.PorePyModel):
         self, gamma: pp.Phase, delta: pp.Phase, domains: list[pp.Grid]
     ) -> _PairBuoyancyTerms:
         r"""The terms of the pair flux that do not depend on the advected quantity, see
-        :class:`_PairBuoyancyTerms`."""
+        :class:`_PairBuoyancyTerms`.
+
+        """
         w_flux_gamma_delta = self.pair_density_driven_flux(gamma, delta, domains)
         f_delta = self.fractional_phase_mass_mobility(delta, domains)
         discr = self.hybrid_upwind_discretization(gamma, delta, domains)
@@ -1344,7 +1356,9 @@ class FluidBuoyancy(pp.PorePyModel):
         domains: list[pp.Grid],
     ) -> pp.ad.Operator:
         """Interface buoyancy coupling of the pair for one advected quantity, shared
-        by the flux and the jump (they differ only in the final projection)."""
+        by the flux and the jump (they differ only in the final projection).
+
+        """
         common = self._interface_pair_common(gamma, delta, domains)
         intf_discr = common.intf_discr
         mortar_avg = common.mortar_avg
@@ -1543,7 +1557,9 @@ class FluidBuoyancy(pp.PorePyModel):
 
     def update_buoyancy_driven_fluxes(self):
         r"""Store the upwind directions :math:`\nu_{\gamma\beta}` and
-        :math:`-\nu_{\gamma\beta}` of each phase pair, on subdomains and interfaces."""
+        :math:`-\nu_{\gamma\beta}` of each phase pair, on subdomains and interfaces.
+
+        """
         subdomains = self.mdg.subdomains()
         subdomain_offsets = np.cumsum([0] + [sd.num_faces for sd in subdomains])
         interfaces = self.subdomains_to_interfaces(subdomains, [1])

@@ -893,7 +893,9 @@ class HUpwindCoupling(UpwindCoupling):
         for suffix in ("gamma", "delta")
     }
     """Row and column entities of the per-direction matrices. Each matches its base
-    counterpart in :class:`UpwindCoupling`."""
+    counterpart in :class:`UpwindCoupling`.
+
+    """
 
     def __init__(self, keyword: str) -> None:
         super().__init__(keyword)
