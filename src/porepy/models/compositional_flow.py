@@ -322,13 +322,13 @@ class MassicPressureEquations(pp.fluid_mass_balance.FluidMassBalanceEquations):
 
     def fluid_flux(self, domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
         """The fluid flux is given solely by the :attr:`darcy_flux`, assuming the total
-        mobility is part of the (non-linear) diffuse tensor.
+        mobility is part of the (non-linear) diffusive permeability tensor.
 
         Parameters:
             domains: List of subdomains or boundary grids.
 
         Returns:
-            Whatever :attr:`darcy_flux` returns.
+            The fluid flux, given by :attr:`darcy_flux`.
 
         """
         return self.darcy_flux(domains)
@@ -341,7 +341,7 @@ class MassicPressureEquations(pp.fluid_mass_balance.FluidMassBalanceEquations):
             interfaces: List of mortar grids.
 
         Returns:
-            Whatever :attr:`interface_darcy_flux` returns.
+            The interface fluid flux, given by :attr:`interface_darcy_flux`.
 
         """
         return self.interface_darcy_flux(interfaces)
@@ -354,7 +354,7 @@ class MassicPressureEquations(pp.fluid_mass_balance.FluidMassBalanceEquations):
             interfaces: List of mortar grids.
 
         Returns:
-            Whatever :attr:`well_flux` returns.
+            The well fluid flux, given by :attr:`well_flux`.
 
         """
         return self.well_flux(interfaces)
