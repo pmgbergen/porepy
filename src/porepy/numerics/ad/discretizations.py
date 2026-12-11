@@ -284,6 +284,7 @@ class HUpwindAd(DiscretizationAd):
     Exposes the per-direction upwind / boundary-transport matrices of the two-direction
     hybrid discretization as :class:`~porepy.numerics.ad.operators.MergedOperator`
     factories: ``upwind_gamma()`` / ``upwind_delta()`` and the boundary variants.
+
     """
 
     def __init__(self, keyword: str, subdomains: list[pp.Grid]) -> None:

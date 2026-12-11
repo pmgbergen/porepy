@@ -59,8 +59,6 @@ def test_hupwind_matches_base_upwind_per_direction():
     base_delta = _base_upwind_matrix(sd, delta_flux, bc)
 
     x = rng.standard_normal(sd.num_cells)
-    # The fixed-sparsity form carries explicit zeros on the downstream cell, so the
-    # matrices are not structurally identical, but the action on any vector is.
     np.testing.assert_allclose(md["transport_gamma"] @ x, base_gamma @ x)
     np.testing.assert_allclose(md["transport_delta"] @ x, base_delta @ x)
 
@@ -170,7 +168,7 @@ def test_hupwind_coupling_builds_both_directions():
     np.testing.assert_allclose(g + d, np.ones(intf.num_cells))
 
 
-def test_upwind_coupling_rediscretization_keeps_earlier_matrices():
+def test_hupwind_coupling_rediscretization_keeps_earlier_matrices():
     """Re-discretizing after a flow reversal stores new matrices and leaves the
     earlier ones unchanged.
 
@@ -186,22 +184,27 @@ def test_upwind_coupling_rediscretization_keeps_earlier_matrices():
     data_secondary = mdg.subdomain_data(sd_secondary)
     data_intf = mdg.interface_data(intf)
 
-    discr = pp.UpwindCoupling("mass")
-    flux = np.ones(intf.num_cells)
-    pp.initialize_data(data_intf, "mass", {discr._flux_array_key: flux})
+    lf = np.ones(intf.num_cells)
+    pp.initialize_data(
+        data_intf,
+        "hybrid_upwind",
+        {"hybrid_gamma_flux": lf, "hybrid_delta_flux": -lf},
+    )
+    discr = pp.HUpwindCoupling("hybrid_upwind")
     discr.discretize(
         sd_primary, sd_secondary, intf, data_primary, data_secondary, data_intf
     )
-    md = data_intf[pp.DISCRETIZATION_MATRICES]["mass"]
-    first = md[discr.upwind_primary_matrix_key]
+    md = data_intf[pp.DISCRETIZATION_MATRICES]["hybrid_upwind"]
+    gamma_first = md["upwind_primary_gamma"]
 
-    data_intf[pp.PARAMETERS]["mass"][discr._flux_array_key] = -flux
+    params = data_intf[pp.PARAMETERS]["hybrid_upwind"]
+    params["hybrid_gamma_flux"], params["hybrid_delta_flux"] = -lf, lf
     discr.discretize(
         sd_primary, sd_secondary, intf, data_primary, data_secondary, data_intf
     )
-    second = md[discr.upwind_primary_matrix_key]
-    np.testing.assert_array_equal(first.diagonal(), np.ones(intf.num_cells))
-    np.testing.assert_array_equal(second.diagonal(), np.zeros(intf.num_cells))
+    np.testing.assert_array_equal(gamma_first.diagonal(), lf)
+    np.testing.assert_array_equal(md["upwind_primary_gamma"].diagonal(), 0 * lf)
+    np.testing.assert_array_equal(md["upwind_primary_delta"].diagonal(), lf)
 
 
 def test_hupwind_ad_wrappers_expose_directions():

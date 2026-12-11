@@ -803,14 +803,11 @@ class HUpwind(Upwind):
     ``upwind_delta`` upstream by ``delta_flux``. For hybrid upwinding the two
     directions are the inter-phase gravity flux with opposite signs. See
     :class:`~porepy.numerics.ad.discretizations.HUpwindAd` for the AD wrapper.
+
     """
 
     def __init__(self, keyword: str = "hybrid_upwind") -> None:
         super().__init__(keyword)
-        # gamma reuses the base Upwind keys; delta gets its own.
-        self.upwind_matrix_key = "transport_gamma"
-        self.bound_transport_dir_matrix_key = "rhs_dir_gamma"
-        self.bound_transport_neu_matrix_key = "rhs_neu_gamma"
         self.upwind_gamma_matrix_key = "transport_gamma"
         self.bound_transport_dir_gamma_matrix_key = "rhs_dir_gamma"
         self.bound_transport_neu_gamma_matrix_key = "rhs_neu_gamma"
@@ -884,8 +881,10 @@ class HUpwind(Upwind):
 class HUpwindCoupling(UpwindCoupling):
     """Interface (mortar) counterpart of :class:`HUpwind`.
 
-    Builds the mortar upwind matrices and signed flux for both directions in one
-    :meth:`discretize`; the geometric trace matrices are built once and shared.
+    Discretizes each direction with :class:`UpwindCoupling` and stores the upwind and
+    flux matrices under per-direction keys. The trace and mortar matrices do not
+    depend on the direction and keep the base keys.
+
     """
 
     _DIRECTION_ENTITIES: dict[str, GridEntities] = {
@@ -898,14 +897,6 @@ class HUpwindCoupling(UpwindCoupling):
 
     def __init__(self, keyword: str) -> None:
         super().__init__(keyword)
-        # Geometric / shared matrices keep the base keys.
-        self.trace_primary_matrix_key = "trace"
-        self.inv_trace_primary_matrix_key = "inv_trace"
-        self.mortar_discr_matrix_key = "mortar_discr"
-        # gamma reuses the base direction-dependent keys; delta gets its own.
-        self.upwind_primary_matrix_key = "upwind_primary_gamma"
-        self.upwind_secondary_matrix_key = "upwind_secondary_gamma"
-        self.flux_matrix_key = "flux_gamma"
         self.upwind_primary_gamma_matrix_key = "upwind_primary_gamma"
         self.upwind_secondary_gamma_matrix_key = "upwind_secondary_gamma"
         self.flux_gamma_matrix_key = "flux_gamma"

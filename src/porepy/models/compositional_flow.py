@@ -321,54 +321,43 @@ class MassicPressureEquations(pp.fluid_mass_balance.FluidMassBalanceEquations):
     """See :class:`~porepy.models.fluid_mass_balance.VariablesSinglePhaseFlow`."""
 
     def fluid_flux(self, domains: pp.SubdomainsOrBoundaries) -> pp.ad.Operator:
-        """In the fractional-flow formulation the total mobility sits in the diffuse
-        tensor, so the fluid flux is the :attr:`darcy_flux` itself. Otherwise the
-        mobility-weighted flux of the parent class is required.
+        """The fluid flux is given solely by the :attr:`darcy_flux`, assuming the total
+        mobility is part of the (non-linear) diffusive permeability tensor.
 
         Parameters:
             domains: List of subdomains or boundary grids.
 
         Returns:
-            The massic fluid flux matching the active formulation.
+            The fluid flux, given by :attr:`darcy_flux`.
 
         """
-        if is_fractional_flow(self):
-            return self.darcy_flux(domains)
-        else:
-            return super().fluid_flux(domains)
+        return self.darcy_flux(domains)
 
     def interface_fluid_flux(self, interfaces: list[pp.MortarGrid]) -> pp.ad.Operator:
-        """Interface counterpart of :meth:`fluid_flux`: the
-        :attr:`interface_darcy_flux` in the fractional-flow formulation, the
-        mobility-weighted parent flux otherwise.
+        """The interface fluid flux is given solely by the :attr:`interface_darcy_flux`,
+        assuming it is a massic flux.
 
         Parameters:
             interfaces: List of mortar grids.
 
         Returns:
-            The massic interface fluid flux matching the active formulation.
+            The interface fluid flux, given by :attr:`interface_darcy_flux`.
 
         """
-        if is_fractional_flow(self):
-            return self.interface_darcy_flux(interfaces)
-        else:
-            return super().interface_fluid_flux(interfaces)
+        return self.interface_darcy_flux(interfaces)
 
     def well_fluid_flux(self, interfaces: list[pp.MortarGrid]) -> pp.ad.Operator:
-        """Well counterpart of :meth:`fluid_flux`: the :attr:`well_flux` in the
-        fractional-flow formulation, the mobility-weighted parent flux otherwise.
+        """The well fluid flux is given solely by the :attr:`well_flux`,
+        assuming it is a massic flux.
 
         Parameters:
             interfaces: List of mortar grids.
 
         Returns:
-            The massic well fluid flux matching the active formulation.
+            The well fluid flux, given by :attr:`well_flux`.
 
         """
-        if is_fractional_flow(self):
-            return self.well_flux(interfaces)
-        else:
-            return super().well_fluid_flux(interfaces)
+        return self.well_flux(interfaces)
 
 
 class EnthalpyBasedEnergyBalanceEquations(
@@ -450,7 +439,7 @@ class EnthalpyBasedEnergyBalanceEquations(
 
         """
 
-        op: pp.ad.Operator
+        op: pp.ad.Operator | pp.ad.TimeDependentDenseArray
 
         if len(domains) == 0:
             op = pp.wrap_as_dense_ad_array(
@@ -459,9 +448,7 @@ class EnthalpyBasedEnergyBalanceEquations(
         elif is_fractional_flow(self) and all(
             [isinstance(g, pp.BoundaryGrid) for g in domains]
         ):
-            # The name of a boundary operator is the key of its stored values, hence it
-            # is not renamed.
-            return self.create_boundary_operator(
+            op = self.create_boundary_operator(
                 self.bc_data_fractional_flow_energy_key,
                 cast(Sequence[pp.BoundaryGrid], domains),
             )

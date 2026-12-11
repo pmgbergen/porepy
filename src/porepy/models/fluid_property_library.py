@@ -627,6 +627,7 @@ class FluidBuoyancy(pp.PorePyModel):
     composition, for HU and HU-mwp. The identity :math:`\sum_\xi b_{\xi,e} = 0` is
     tested there and in ``test_fluid_property_library.py``. A benchmark against the
     reference solution of Hayek et al. (2009) is in ``test_buoyancy_flow_benchmark.py``.
+
     """
 
     component_mass_mobility: Callable[
@@ -647,6 +648,7 @@ class FluidBuoyancy(pp.PorePyModel):
 
     bc_type_fluid_flux: Callable[[pp.Grid], pp.BoundaryCondition]
     """See :class:`~porepy.models.fluid_mass_balance.BoundaryConditionsSinglePhaseFlow`.
+
     """
 
     darcy_flux_discretization: Callable[
@@ -706,6 +708,7 @@ class FluidBuoyancy(pp.PorePyModel):
         A single :class:`HUpwindCoupling` whose two stored interface directions
         (``hybrid_gamma_flux`` and ``hybrid_delta_flux``) yield the mortar upwind
         matrices of the two phases.
+
         """
         return pp.ad.HUpwindCouplingAd(self.hybrid_upwind_key(gamma, delta), interfaces)
 
@@ -915,6 +918,7 @@ class FluidBuoyancy(pp.PorePyModel):
 
         Since :math:`\nu_{\beta\gamma} = -\nu_{\gamma\beta}`, only the orientation
         following the phase order is built.
+
         """
         phases = list(self.fluid.phases)
         if phases.index(gamma) > phases.index(delta):
@@ -938,7 +942,7 @@ class FluidBuoyancy(pp.PorePyModel):
             )
             flux.set_name(f"interface_density_driven_flux_{gamma.name}_{delta.name}")
             return flux
-        subdomains = self.mdg.subdomains()
+        subdomains = self.interfaces_to_subdomains(interfaces)
         return self.interface_density_driven_flux(
             interfaces, gamma.density(subdomains) - delta.density(subdomains)
         )
@@ -958,6 +962,7 @@ class FluidBuoyancy(pp.PorePyModel):
             \lambda_\alpha` and :math:`\sum_\alpha (1 - m_\alpha^{\gamma\beta})
             \lambda_\alpha`, upwinded along :math:`\nu` and :math:`-\nu` in
             :math:`\hat\lambda_{\gamma\beta}`. ``(None, None)`` for two phases.
+
         """
         phases = list(self.fluid.phases)
         passive = [e for e in phases if e is not gamma and e is not delta]
@@ -1068,6 +1073,7 @@ class FluidBuoyancy(pp.PorePyModel):
         \nu` of :class:`FluidBuoyancy` on the mortar cells.
 
         The flux and the jump share this expression.
+
         """
         l_gamma = self._phase_mass_mobility(gamma, domains)
         l_delta = self._phase_mass_mobility(delta, domains)
@@ -1174,7 +1180,7 @@ class FluidBuoyancy(pp.PorePyModel):
         # inter-phase gravity direction, delta the other.
         discr = self.hybrid_upwind_discretization(gamma, delta, domains)
 
-        # Advected-independent pieces, shared across the pair's advected quantities.
+        # Advected-independent pieces of the pair.
         pair = self._entity_buoyancy_pair_common(gamma, delta, domains)
 
         if pp.compositional_flow.is_fractional_flow(self):
@@ -1486,6 +1492,7 @@ class FluidBuoyancy(pp.PorePyModel):
 
         The keyword of each pair holds the direction arrays ``hybrid_gamma_flux`` and
         ``hybrid_delta_flux``, set in :meth:`update_buoyancy_driven_fluxes`.
+
         """
         for phase_gamma in self.fluid.phases:
             for gamma, delta in self.phase_pairs_for(phase_gamma):
@@ -1498,8 +1505,8 @@ class FluidBuoyancy(pp.PorePyModel):
                     pp.initialize_data(data, key)
                     data[pp.PARAMETERS][key].update(
                         {
-                            "hybrid_gamma_flux": +null_vals,
-                            "hybrid_delta_flux": +null_vals,
+                            "hybrid_gamma_flux": null_vals,
+                            "hybrid_delta_flux": null_vals,
                             "bc": self.bc_type_fluid_flux(sd),
                         }
                     )
@@ -1508,8 +1515,8 @@ class FluidBuoyancy(pp.PorePyModel):
                     pp.initialize_data(data, key)
                     data[pp.PARAMETERS][key].update(
                         {
-                            "hybrid_gamma_flux": +null_vals,
-                            "hybrid_delta_flux": +null_vals,
+                            "hybrid_gamma_flux": null_vals,
+                            "hybrid_delta_flux": null_vals,
                         }
                     )
 

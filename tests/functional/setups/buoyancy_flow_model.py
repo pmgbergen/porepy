@@ -378,6 +378,10 @@ class SchurEliminationDirectSolver(pp.solvers.LinearSolverBase):
     The elimination equations are cell-local, so ``A_ss`` is block diagonal and cheap
     to invert. The solver reduces ``S = A_pp - A_ps inv(A_ss) A_sp``, solves the
     primary system via :meth:`_solve_primary` (overridable) and back-substitutes.
+
+    Variant of ``pp.solvers.SchurComplementReductionLinearSolver``; the zero-mean
+    pressure constraint is added in :class:`NullMeanPressureLinearSolver`.
+
     """
 
     def initialize_with_model(self, model: pp.PorePyModel) -> None:
@@ -434,22 +438,16 @@ class SchurEliminationDirectSolver(pp.solvers.LinearSolverBase):
         A_ss = A[sec_rows][:, sec_cols].tocsr()
         b_p, b_s = b[prim_rows], b[sec_rows]
 
-        # With primary-only dependencies A_ss is the identity, so the block inversion
-        # and every inv_ss product can be skipped. The check is O(nnz).
+        # The closures depend on primary variables only, so A_ss is the identity.
         m = A_ss.shape[0]
-        if A_ss.count_nonzero() == m and np.all(A_ss.diagonal() == 1.0):
-            S = (A_pp - A_ps @ A_sp).tocsr()
-            rhs = b_p - A_ps @ b_s
-            dx_p = self._solve_primary(S, rhs, prim_cols)
-            dx_s = b_s - A_sp @ dx_p
-        else:
-            # General local block: permuted block-diagonal inverse (the equation system
-            # caches the permutation).
-            inv_ss = es.default_schur_complement_inverter(A_ss)
-            S = (A_pp - A_ps @ inv_ss @ A_sp).tocsr()
-            rhs = b_p - A_ps @ (inv_ss @ b_s)
-            dx_p = self._solve_primary(S, rhs, prim_cols)
-            dx_s = inv_ss @ (b_s - A_sp @ dx_p)
+        if not (A_ss.count_nonzero() == m and np.all(A_ss.diagonal() == 1.0)):
+            raise NotImplementedError(
+                "Secondary closures must depend on primary variables only."
+            )
+        S = (A_pp - A_ps @ A_sp).tocsr()
+        rhs = b_p - A_ps @ b_s
+        dx_p = self._solve_primary(S, rhs, prim_cols)
+        dx_s = b_s - A_sp @ dx_p
 
         dx = np.zeros(n)
         dx[prim_cols] = dx_p
