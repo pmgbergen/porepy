@@ -178,8 +178,11 @@ class WellBoundaryConditions(pp.PorePyModel):
         return values
 
 
-class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
-    """Class defining Neumann BCs on well grids during the first time interval.
+class NeumannWellBCsBeforeInjection(pp.PorePyModel):
+    """Class defining Neumann BCs on well grids before the start of injection.
+
+    The wells are closed (zero-flux Neumann BCs) up to and including the time given by
+    :meth:`injection_start_time`. Thereafter, the BC types of the super classes apply.
 
     Rediscretization happens when calling rediscretize_fluxes in the solution strategy
     class. By default, both diffusive fluxes in lower-dimensional subdomains are tagged
@@ -197,8 +200,48 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
             [pp.ad.MergedOperator], bool
         ]
 
+    def injection_start_time(self) -> float:
+        """Time at which the wells open, read from ``params["injection_start_time"]``.
+
+        The value should coincide with a point of the time schedule, so that the switch
+        from closed to open wells coincides with the start of a time step.
+
+        Returns:
+            The injection start time [s].
+
+        Raises:
+            KeyError: If ``"injection_start_time"`` is not set in the model parameters.
+
+        """
+        try:
+            return float(self.params["injection_start_time"])
+        except KeyError as e:
+            raise KeyError(
+                "Model parameter 'injection_start_time' must be set to use "
+                f"{NeumannWellBCsBeforeInjection.__name__}."
+            ) from e
+
+    def _is_closed_well(self, sd: pp.Grid) -> bool:
+        """Whether sd is a well grid and the wells are closed at the current time.
+
+        The <= comparison keeps the wells closed throughout the time step ending at the
+        injection start time, consistent with the implicit time stepping employed in
+        PorePy.
+
+        Parameters:
+            sd: The subdomain to check.
+
+        Returns:
+            True if sd is a well grid and injection has not yet started.
+
+        """
+        return (
+            self.is_well_grid(sd)
+            and self.time_manager.time <= self.injection_start_time()
+        )
+
     def bc_type_darcy_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
-        """Return Neumann BC for Darcy flux on well grids during first time interval.
+        """Return Neumann BC for Darcy flux on well grids before injection starts.
 
         Parameters:
             sd: The subdomain for which to return the BC type.
@@ -206,16 +249,9 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
         Returns:
             The boundary condition type for Darcy flux on the given subdomain.
         """
-        if (
-            self.is_well_grid(sd)
-            and self.time_manager.time <= self.time_manager.schedule.get_array()[1]
-        ):
-            # Before start of injection, impose Neumann BCs on well grids. A zero-flux
-            # condition is imposed by default when no BC values are specified. The <=
-            # comparison ensures that the BCs are kept as Neumann as long as the time
-            # step is within the first time interval [0, t1], where t1 is the start time
-            # of injection, consistent with the implicit time stepping employed in
-            # PorePy.
+        if self._is_closed_well(sd):
+            # A zero-flux condition is imposed by default when no BC values are
+            # specified.
             domain_sides = self.domain_boundary_sides(sd)
             inds = domain_sides.top if self.nd == 3 else domain_sides.north
             return pp.BoundaryCondition(sd, inds, "neu")
@@ -223,7 +259,7 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
             return super().bc_type_darcy_flux(sd)  # type: ignore[misc]
 
     def bc_type_fourier_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
-        """Return Neumann BC for Fourier flux on well grids during first time interval.
+        """Return Neumann BC for Fourier flux on well grids before injection starts.
 
         Parameters:
             sd: The subdomain for which to return the BC type.
@@ -231,16 +267,9 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
         Returns:
             The boundary condition type for Fourier flux on the given subdomain.
         """
-        if (
-            self.is_well_grid(sd)
-            and self.time_manager.time <= self.time_manager.schedule.get_array()[1]
-        ):
-            # Before start of injection, impose Neumann BCs on well grids. A zero-flux
-            # condition is imposed by default when no BC values are specified. The <=
-            # comparison ensures that the BCs are kept as Neumann as long as the time
-            # step is within the first time interval [0, t1], where t1 is the start time
-            # of injection, consistent with the implicit time stepping employed in
-            # PorePy.
+        if self._is_closed_well(sd):
+            # A zero-flux condition is imposed by default when no BC values are
+            # specified.
             domain_sides = self.domain_boundary_sides(sd)
             inds = domain_sides.top if self.nd == 3 else domain_sides.north
             return pp.BoundaryCondition(sd, inds, "neu")
@@ -253,7 +282,7 @@ class GeothermalReservoirWellBCs(  # type: ignore[misc]
     pp.constitutive_laws.GravityForce,
     pp.constitutive_laws.CubicLawPermeability,
     # BC mixins
-    NeumannWellBCsFirstTimeInterval,
+    NeumannWellBCsBeforeInjection,
     WellBoundaryConditions,
     HydrostaticBoundaryPressureValues,
     ThermalGradientBoundaryTemperatureValues,
@@ -348,6 +377,8 @@ def set_model_params():
     model_params = {
         # Set time manager.
         "time_manager": time_manager,
+        # The wells are closed during initialization and open at schedule[1].
+        "injection_start_time": schedule[1],
         # Set physical parameters.
         "lithostatic_stress_multipliers": np.array([0.8, 1.2, 1.0]),
         "injection_well_temperatures": 300.00,
