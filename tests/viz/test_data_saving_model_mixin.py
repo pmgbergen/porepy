@@ -5,15 +5,19 @@ The following is covered:
 - Test that only the specified exported times are exported.
 - Test that the physical times are exported, and that there is a match between the
   specified schedule and all exported files.
+- Test that on a partitioned grid, where there is no parallel export, nothing is
+  exported and the solver statistics are written by one process only.
 - Test the compute_slip_tendency static method for a variety of cases, including edge
   cases such as zero normal traction, positive normal traction, and custom tolerances.
 
 """
 
 import json
+import logging
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -23,7 +27,11 @@ from porepy.applications.md_grids.model_geometries import (
     SquareDomainOrthogonalFractures,
 )
 from porepy.models.momentum_balance import MomentumBalance
-from porepy.viz.data_saving_model_mixin import FractureDeformationExporting
+from porepy.viz.data_saving_model_mixin import (
+    DataSavingMixin,
+    FractureDeformationExporting,
+    IterationExporting,
+)
 
 
 @pytest.fixture
@@ -307,3 +315,66 @@ class TestComputeSlipTendency:
         assert not np.isnan(result_loose[0])
         assert not np.isnan(result_loose[1])  # 1e-10 > 1e-12
         assert not np.isnan(result_loose[2])
+
+
+class _Process(pp.Communicator):
+    """A process of a partitioned run, with the given rank."""
+
+    def __init__(self, rank: int, size: int = 2) -> None:
+        self._rank, self._size = rank, size
+
+    @property
+    def rank(self) -> int:
+        return self._rank
+
+    @property
+    def size(self) -> int:
+        return self._size
+
+
+def _model_on(comm: pp.Communicator) -> mock.MagicMock:
+    """A stand-in for a model; only the data needed for data saving is real."""
+    model = mock.MagicMock()
+    model.mdg = pp.MixedDimensionalGrid(comm)
+    model.params = {"file_name": "name", "folder_name": "folder"}
+    return model
+
+
+@pytest.mark.parametrize("rank, writes", [(0, True), (1, False)])
+def test_statistics_are_written_by_one_process(rank, writes):
+    """All processes have the same iteration counts, so one of them writes them."""
+    model = _model_on(_Process(rank))
+    DataSavingMixin.save_statistics(model)
+    assert model.nonlinear_solver_statistics.save.called is writes
+
+
+def test_statistics_are_written_in_a_sequential_run():
+    model = _model_on(pp.Communicator())
+    DataSavingMixin.save_statistics(model)
+    model.nonlinear_solver_statistics.save.assert_called_once()
+
+
+def test_parallel_run_creates_no_exporter(caplog):
+    """The exporter is serial only: a partitioned run creates none and says so once,
+    on the first process."""
+    with mock.patch.object(pp, "Exporter") as exporter:
+        for rank in (1, 0):
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                DataSavingMixin.initialize_data_saving(_model_on(_Process(rank)))
+            assert (rank == 0) == any("Parallel export" in m for m in caplog.messages)
+        exporter.assert_not_called()
+
+        # A sequential run does create it.
+        DataSavingMixin.initialize_data_saving(_model_on(pp.Communicator()))
+        exporter.assert_called_once()
+
+
+def test_parallel_run_exports_nothing():
+    """Writing time steps and iterations is skipped on a partitioned grid."""
+    model = _model_on(_Process(0))
+    DataSavingMixin.write_pvd_and_vtu(model)
+    IterationExporting.save_data_iteration(model)
+    assert not model.time_manager.write_time_information.called
+    assert not model.exporter.write_vtu.called
+    assert not model.iteration_exporter.write_vtu.called
