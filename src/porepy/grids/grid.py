@@ -61,6 +61,22 @@ class Grid:
             Identifier of the grid. By default, the next value of the class counter is
             used. A given id must be unique among the subdomains of the
             mixed-dimensional grid; this is checked in the MDG.
+        cell_l2g: ``default=None``
+
+            Index of each cell in the global grid. ``None`` in a sequential run.
+            See :attr:`cell_l2g`.
+        cell_owner: ``default=None``
+
+            Rank owning each cell. ``None`` in a sequential run.
+            See :attr:`cell_owner`.
+        face_l2g: ``default=None``
+
+            Index of each face in the global grid. ``None`` in a sequential run.
+            See :attr:`face_l2g`.
+        node_l2g: ``default=None``
+
+            Index of each node in the global grid. ``None`` in a sequential run.
+            See :attr:`node_l2g`.
 
     Raises:
         ValueError: If the cell_faces are not consistently oriented.
@@ -89,9 +105,39 @@ class Grid:
         history: Optional[Union[str, list[str]]] = None,
         external_tags: Optional[dict[str, np.ndarray]] = None,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         if not (dim >= 0 and dim <= 3):
             raise ValueError("A grid has to be of dimension 0, 1, 2, or 3.")
+
+        self.cell_l2g: Optional[np.ndarray] = cell_l2g
+        """Index of each cell in the global grid.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local mdg, i.e.
+        one that holds a part of a partitioned global grid.
+
+        """
+        self.cell_owner: Optional[np.ndarray] = cell_owner
+        """Rank owning each cell.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local mdg.
+
+        """
+        self.face_l2g: Optional[np.ndarray] = face_l2g
+        """Index of each face in the global grid.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local mdg.
+
+        """
+        self.node_l2g: Optional[np.ndarray] = node_l2g
+        """Index of each node in the global grid.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local mdg.
+
+        """
 
         self.dim: int = dim
         """Grid dimension. Should be in ``{0, 1, 2, 3}``."""
@@ -305,6 +351,10 @@ class Grid:
             history=self.history,
         )
         copy_attributes = [
+            "cell_l2g",
+            "cell_owner",
+            "face_l2g",
+            "node_l2g",
             "cell_volumes",
             "cell_centers",
             "face_centers",

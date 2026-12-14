@@ -1290,3 +1290,19 @@ def test_explicit_id_of_general_grid():
     sd = pp.CartGrid([2, 2])
     general = pp.Grid(sd.dim, sd.nodes, sd.face_nodes, sd.cell_faces, "general", id=7)
     assert general.id == 7
+
+
+def test_copy_keeps_global_index_maps():
+    """A copy of a grid carries the same maps, and does not share the arrays."""
+    sd = pp.CartGrid([2])
+    sd.cell_l2g, sd.cell_owner = np.array([4, 5]), np.array([0, 1])
+    sd.face_l2g, sd.node_l2g = np.array([7, 8, 9]), np.array([7, 8, 9])
+    copied = sd.copy()
+    assert np.all(copied.cell_l2g == sd.cell_l2g)
+    assert np.all(copied.cell_owner == sd.cell_owner)
+    assert np.all(copied.face_l2g == sd.face_l2g)
+    assert np.all(copied.node_l2g == sd.node_l2g)
+    assert copied.cell_l2g is not sd.cell_l2g
+
+    # If cell_l2g is not given, it is also None in the copy.
+    assert pp.CartGrid([2]).copy().cell_l2g is None

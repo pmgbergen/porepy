@@ -75,6 +75,14 @@ class MortarGrid:
             Identifier of the grid. By default, the next value of the class counter is
             used. A given id must be unique among the interfaces of the
             mixed-dimensional grid; this is checked in the MDG.
+        cell_l2g: ``default=None``
+
+            Index of each cell in the global grid. ``None`` in a sequential run.
+            See :attr:`cell_l2g`.
+        cell_owner: ``default=None``
+
+            Rank owning each cell. ``None`` in a sequential run.
+            See :attr:`cell_owner`.
 
     Raises:
         ValueError: If ``dim==3`` , The mortar grid can not be three-dimensional.
@@ -108,6 +116,8 @@ class MortarGrid:
         face_duplicate_ind: Optional[np.ndarray] = None,
         tol: float = 1e-6,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
     ) -> None:
         if dim == 3:
             raise ValueError("A mortar grid cannot be 3d")
@@ -143,6 +153,20 @@ class MortarGrid:
 
         self.tol = tol
         """The tolerance given at instantiation."""
+
+        self.cell_l2g: Optional[np.ndarray] = cell_l2g
+        """Index of each cell in the global grid.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local mdg, i.e.
+        one that holds a part of a partitioned global grid.
+
+        """
+        self.cell_owner: Optional[np.ndarray] = cell_owner
+        """Rank owning each cell.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local mdg.
+
+        """
 
         # easy access attributes with a fixed ordering of the side grids
         self.num_cells: int = np.sum(  # type: ignore

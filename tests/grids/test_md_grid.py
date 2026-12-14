@@ -562,3 +562,17 @@ def test_pickle_md_grid():
 
     # Delete the temporary file.
     fn.unlink()
+
+
+def test_global_sizes_default_to_none_and_survive_copy():
+    """The global sizes are None, as in a sequential run, until a local mdg sets them,
+    and a copy of the mdg keeps them."""
+    mdg = pp.MixedDimensionalGrid()
+    assert mdg.global_num_cells is None
+    assert mdg.global_num_subdomains is None
+
+    mdg.global_num_cells = [3, 1]
+    mdg.global_num_subdomains = 1
+    mdg_copy = mdg.copy()
+    assert mdg_copy.global_num_cells == [3, 1]
+    assert mdg_copy.global_num_subdomains == 1
