@@ -42,37 +42,42 @@ class VectorContext:
         """The communicator of the model's grid."""
         return self.model.mdg.comm
 
-    _selections: dict[tuple, pp.ad.Indexer] = field(
+    _selections: dict[tuple, tuple[VectorContext, np.ndarray]] = field(
         default_factory=dict, init=False, repr=False
     )
     """Results of :meth:`select`, by the tags."""
 
-    def select(self, tags: Sequence[pp.solvers.OperatorTag] | None) -> pp.ad.Indexer:
-        """Get the variables or equations of the vector given by tags.
+    def select(
+        self, tags: Sequence[pp.solvers.OperatorTag] | None
+    ) -> tuple[VectorContext, np.ndarray | slice]:
+        """Get the part of the vector given by tags.
 
         The result is computed once per set of tags and kept.
 
         Parameters:
             tags: Tags defining a subset of variables or equations. If None, all of
-                them are selected.
+                them are selected. Tagged operators that are not in the vector are
+                ignored.
 
         Returns:
-            :attr:`indexer` if ``tags`` is None. Otherwise an indexer of the selected
-            variables or equations, with their indices in the vector described by this
-            context. Its :attr:`~porepy.numerics.ad.indexers.Indexer.size` is that
-            of the whole vector.
+            Tuple containing:
+                - A context describing the selected part as a vector of its own, that
+                  is, with indices counted from zero. ``self`` if ``tags`` is None.
+                - The indices of the selected part in the vector of ``self``, so that
+                  ``values[indices]`` is the vector the new context describes. A
+                  slice of everything if ``tags`` is None.
 
         """
         if tags is None:
-            return self.indexer
+            return self, slice(None)
         key = tuple(tags)
         if key not in self._selections:
-            indices = self.indexer.indices
             selected, _ = self.indexer.filter_by_tags(tags=tags, model=self.model)
-            self._selections[key] = pp.ad.Indexer(
-                {item: indices[item] for item in selected if item in indices},
-                size=self.indexer.size,
+            selected = [item for item in selected if item in self.indexer.indices]
+            context = VectorContext(
+                self.model, self.indexer.construct_restricted_indexer(selected)
             )
+            self._selections[key] = (context, self.indexer.projection_indices(selected))
         return self._selections[key]
 
 
@@ -119,16 +124,12 @@ def _normalized_euclidean_norm(values: np.ndarray, comm: pp.Communicator) -> flo
     return float(np.sqrt(squares / size)) if size > 0 else 0.0
 
 
-def _norms_by_name(
-    context: VectorContext, values: np.ndarray, selection: pp.ad.Indexer
-) -> dict[str, float]:
+def _norms_by_name(context: VectorContext, values: np.ndarray) -> dict[str, float]:
     """Normalized Euclidean norm of each variable or equation block.
 
     Parameters:
         context: Describes ``values``.
         values: A vector of variables or equations.
-        selection: The variables or equations to compute the norms for, with their
-            indices in ``values``, see :meth:`VectorContext.select`.
 
     Returns:
         Dictionary mapping each name to the norm of its block. A name that has no
@@ -140,7 +141,7 @@ def _norms_by_name(
     norms = {}
     # Names without entries here must be kept: a process without e.g. fracture cells
     # still takes part in the reductions for the fracture unknowns.
-    for name, domains in selection.group_by_name(drop_empty=False).items():
+    for name, domains in context.indexer.group_by_name(drop_empty=False).items():
         dofs = np.concatenate(list(domains.values()))
         if comm.sum(dofs.size) > 0:
             norms[name] = _normalized_euclidean_norm(values[dofs[owned[dofs]]], comm)
@@ -204,8 +205,8 @@ class VariableBasedEuclideanMetric(Metric):
             ``values``.
 
         """
-        selection = context.select(self.variable_tags)
-        return _norms_by_name(context, values, selection)
+        selected, projection = context.select(self.variable_tags)
+        return _norms_by_name(selected, values[projection])
 
 
 class EquationBasedEuclideanMetric(Metric):
@@ -239,8 +240,8 @@ class EquationBasedEuclideanMetric(Metric):
             ``values``.
 
         """
-        selection = context.select(self.equation_tags)
-        return _norms_by_name(context, values, selection)
+        selected, projection = context.select(self.equation_tags)
+        return _norms_by_name(selected, values[projection])
 
 
 def _lebesgue2_norm(
@@ -312,7 +313,9 @@ class VariableBasedLebesgueMetric(Metric):
             part of ``values``.
 
         """
-        selected = context.select(self.variable_tags).indices
+        selected_context, projection = context.select(self.variable_tags)
+        values = values[projection]
+        selected = selected_context.indexer.indices
 
         # Sanity check: Ensure that variables are defined on cells.
         for variable in selected:
@@ -379,9 +382,9 @@ class EquationBasedLebesgueMetric(Metric):
         """
         equation_system = context.model.equation_system
         norms: dict[str, float] = {}
-        for name, grids_dofs in (
-            context.select(self.equation_tags).group_by_name().items()
-        ):
+        selected_context, projection = context.select(self.equation_tags)
+        values = values[projection]
+        for name, grids_dofs in selected_context.indexer.group_by_name().items():
             indices = np.concatenate(list(grids_dofs.values()))
             domains = cast(pp.GridLikeSequence, list(grids_dofs.keys()))
             equation_dim = equation_system.equations[name].target.dof_info.cells

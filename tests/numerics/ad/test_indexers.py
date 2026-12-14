@@ -519,15 +519,3 @@ def test_owned_entries(indexer_type: str) -> None:
         # Two values per cell, stored cell by cell.
         np.testing.assert_array_equal(owned[dofs], np.repeat(np.arange(n) < n // 2, 2))
     assert indexer.owned(half) is owned
-
-
-def test_size_can_be_given() -> None:
-    """The size of an indexer of a subset of a vector is that of the vector."""
-    indexer = get_indexer(
-        indexer_type="variable_indexer",
-        indices={get_unknown_key("variable_indexer"): np.array([3, 4])},
-    )
-    assert indexer.size == 2
-    sized = pp.ad.Indexer(indexer.indices, size=10)
-    assert sized.size == 10
-    assert sized.owned(pp.Communicator()).shape == (10,)

@@ -72,28 +72,17 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
             in a sense that if key A goes before key B, indices of key A are located
             before indices of key B. Ordering is not validated, so passing incorrect
             ordering may lead to errors.
-        size: ``default=None``
-
-            Length of the vector described by the indexer. By default, it is the
-            number of indices. Give it if ``indices`` are positions in a longer vector
-            and only some of its operators are listed.
 
     """
 
-    def __init__(
-        self,
-        indices: dict[EquationOrVariableType, np.ndarray],
-        size: int | None = None,
-    ) -> None:
+    def __init__(self, indices: dict[EquationOrVariableType, np.ndarray]) -> None:
         self.indices: dict[EquationOrVariableType, np.ndarray] = indices
         """An ordered mapping of atomic operators to their indices. The keys are
         ordered, in a sense that if key A goes before key B, indices of key A are
         located before indices of key B.
 
         """
-        self.size: int = (
-            sum(x.size for x in self.indices.values()) if size is None else size
-        )
+        self.size: int = sum(x.size for x in self.indices.values())
         """Number of indices in a vector of multiple operators that corresponds to this
         indexer.
 
