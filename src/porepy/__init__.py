@@ -83,6 +83,7 @@ from porepy.applications.material_values import numerical_values
 # Grids
 from porepy.grids.grid import Grid
 from porepy.grids.mortar_grid import MortarGrid
+from porepy.grids.communicator import Communicator
 from porepy.grids.md_grid import MixedDimensionalGrid
 
 from porepy.grids.structured import CartGrid, TensorGrid

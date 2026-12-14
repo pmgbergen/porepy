@@ -584,3 +584,16 @@ def test_global_sizes_default_to_none_and_survive_copy():
     mdg_copy = mdg.copy()
     assert mdg_copy.global_num_cells == [3, 1]
     assert mdg_copy.global_num_subdomains == 1
+
+
+def test_communicator_is_sequential_by_default_and_survives_copy():
+    """The mdg is sequential unless given a communicator, and a copy of the mdg stays
+    on the same communicator."""
+    mdg = pp.MixedDimensionalGrid()
+    assert type(mdg.comm) is pp.Communicator
+    assert mdg.comm.size == 1
+
+    comm = pp.Communicator()
+    mdg = pp.MixedDimensionalGrid(comm)
+    assert mdg.comm is comm
+    assert mdg.copy().comm is comm
