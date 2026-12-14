@@ -89,9 +89,8 @@ class Communicator:
         if self.size == 1:
             return owned
         for item, dofs in indexer.indices.items():
-            if dofs.size > 0:
-                cells = self.owned_cells(item.domain)
-                owned[dofs] = np.repeat(cells, dofs.size // cells.size)
+            cells = self.owned_cells(item.domain)
+            owned[dofs] = np.repeat(cells, dofs.size // cells.size)
         return owned
 
     def any(self, flag: bool) -> bool:
