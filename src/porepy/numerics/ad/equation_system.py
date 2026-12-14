@@ -332,8 +332,7 @@ class EquationSystem:
                     (domain,), equation.target.dof_info
                 ).num_dofs()
 
-                # A local (MPI) grid may have no cells.
-                assert dofs_per_grid > 0 or domain.num_cells == 0, (
+                assert dofs_per_grid > 0, (
                     f"Equation {name} has no DOFs on domain {domain}."
                 )
                 dofs = np.arange(dofs_per_grid) + offset
