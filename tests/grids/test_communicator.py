@@ -79,8 +79,7 @@ def test_assert_sequential():
 
 
 def test_exporter_is_serial_only(tmp_path):
-    mdg = pp.MixedDimensionalGrid()
+    mdg = pp.MixedDimensionalGrid(_HalfOwned())
     mdg.add_subdomains(_grid())
-    mdg.comm = _HalfOwned()
     with pytest.raises(RuntimeError, match="Exporter does not support parallel"):
         pp.Exporter(mdg, "file", folder_name=tmp_path)

@@ -33,19 +33,23 @@ class MixedDimensionalGrid:
 
     """
 
-    global_num_cells: list[int]
-    """Set only on a local (MPI) mdg: number of cells of every grid of the global mdg,
-    in the order ``subdomains() + interfaces()``."""
-    global_num_subdomains: int
-    """Set only on a local (MPI) mdg: number of subdomains of the global mdg."""
-
-    def __init__(self) -> None:
+    def __init__(self, comm: Optional[Communicator] = None) -> None:
         self.name = "Mixed-dimensional grid"
         """Name of the md-grid, initiated as ``'Mixed-dimensional grid'``."""
 
-        self.comm: Communicator = Communicator()
+        self.comm: Communicator = Communicator() if comm is None else comm
         """Global operations over the domain (sums, maxima, ...). Use it instead of
-        plain numpy reductions to keep code valid on a partitioned grid."""
+        plain numpy reductions to keep code valid on a partitioned grid. Sequential
+        unless a communicator of a partitioned grid is passed to the constructor."""
+
+        self.global_num_cells: Optional[list[int]] = None
+        """Number of cells of every grid of the global mdg, in the order
+        ``subdomains() + interfaces()``. None in a sequential run; set after
+        construction on a local (MPI) mdg."""
+
+        self.global_num_subdomains: Optional[int] = None
+        """Number of subdomains of the global mdg. None in a sequential run; set after
+        construction on a local (MPI) mdg."""
 
         self._subdomain_data: dict[pp.Grid, dict] = {}
         """Dictionary storing data associated with subdomains."""
@@ -711,7 +715,9 @@ class MixedDimensionalGrid:
             Copy of this mixed-dimensional grid.
 
         """
-        mdg_copy: pp.MixedDimensionalGrid = MixedDimensionalGrid()
+        mdg_copy: pp.MixedDimensionalGrid = MixedDimensionalGrid(self.comm)
+        mdg_copy.global_num_cells = self.global_num_cells
+        mdg_copy.global_num_subdomains = self.global_num_subdomains
         mdg_copy._subdomain_data = self._subdomain_data.copy()
         mdg_copy._interface_data = self._interface_data.copy()
         mdg_copy._interface_to_subdomains = self._interface_to_subdomains.copy()

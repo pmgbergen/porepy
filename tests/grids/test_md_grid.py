@@ -532,3 +532,24 @@ def test_pickle_md_grid():
 
     # Delete the temporary file.
     fn.unlink()
+
+
+def test_communicator_and_global_sizes():
+    """The mdg is sequential by default; a communicator is passed to the constructor.
+    The global sizes are None until a local (MPI) mdg sets them."""
+    mdg = pp.MixedDimensionalGrid()
+    assert type(mdg.comm) is pp.Communicator
+    assert mdg.global_num_cells is None
+    assert mdg.global_num_subdomains is None
+
+    comm = pp.Communicator()
+    mdg = pp.MixedDimensionalGrid(comm)
+    assert mdg.comm is comm
+
+    # A copy stays on the same communicator and keeps the global sizes.
+    mdg.global_num_cells = [3, 1]
+    mdg.global_num_subdomains = 1
+    mdg_copy = mdg.copy()
+    assert mdg_copy.comm is comm
+    assert mdg_copy.global_num_cells == [3, 1]
+    assert mdg_copy.global_num_subdomains == 1
