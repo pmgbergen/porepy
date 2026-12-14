@@ -10,6 +10,9 @@ We test:
     :meth:`porepy.models.solution_strategy.SolutionStrategy.rediscretize`  called at the
     beginning of a nonlinear iteration.
 
+    - Variable bounds: Conversion of the admissible range of variables from SI to
+    simulation units, and rejection of malformed ranges.
+
     - Equation parsing: The tests here considers equations that are present in the
     global system to be solved, opposed to simpler relations (typically constitutive
     relations) that are used to construct these global equations. Tests discretization
@@ -923,6 +926,49 @@ def test_prepare_simulation_twice_after_class_swap():
     jac, res = assemble(swapped)
     assert np.allclose(res, res_original)
     assert abs(jac - jac_original).max() < 1e-12 * max(1.0, abs(jac_original).max())
+
+
+@pytest.mark.parametrize(
+    "variable_bounds, expected",
+    [
+        # Without the parameter, no variable is bounded.
+        (None, {}),
+        # The model has kg scaled by 1e5 and K by 10, and a value in simulation units
+        # is the SI value divided by the scaling of its unit. A pascal is a kilogram per
+        # metre per second squared, so 1e5 Pa becomes 1, while 273.16 K and 647 K
+        # become 27.316 and 64.7. The infinite bound is unaffected.
+        (
+            {"pressure": (1e5, np.inf), "temperature": (273.16, 647.0)},
+            {"pressure": (1.0, np.inf), "temperature": (27.316, 64.7)},
+        ),
+        # A misspelt variable name and an inverted range must not pass silently.
+        ({"presure": (0.0, np.inf)}, ValueError),
+        ({"temperature": (647.0, 273.16)}, ValueError),
+    ],
+)
+def test_variable_bounds(variable_bounds: Optional[dict], expected: Any):
+    """Bounds are given in SI units and must come back in simulation units.
+
+    A failure in the conversion means that the bounds a nonlinear solver enforces
+    differ from those the user stated by the unit scaling, which is silent unless the
+    scaling is unitary.
+
+    """
+    params: dict[str, Any] = {"units": pp.Units(kg=1e5, K=10.0)}
+    if variable_bounds is not None:
+        params["variable_bounds"] = variable_bounds
+    model = pp.MassAndEnergyBalance(params)
+    model.prepare_simulation()
+
+    if expected is ValueError:
+        with pytest.raises(ValueError):
+            model.variable_bounds()
+        return
+
+    bounds = model.variable_bounds()
+    assert bounds.keys() == expected.keys()
+    for name, expected_range in expected.items():
+        assert np.allclose(bounds[name], expected_range)
 
 
 if __name__ == "__main__":
