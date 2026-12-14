@@ -11,9 +11,10 @@ This module is the serial version and knows nothing about MPI. A partitioned mdg
 carries a subclass of :class:`Communicator` (see ``pp_solvers.parallel``), where each
 rank holds *owned* cells and copies of other ranks' *ghost* cells.
 
-All methods except :meth:`Communicator.owned_cells` and
-:meth:`Communicator.owned_dofs` are collective: in parallel, every rank must call them,
-in the same order, or the run hangs.
+All methods except :meth:`Communicator.owned_cells` are collective: in parallel, every
+rank must call them, in the same order, or the run hangs. The owned entries of an
+equation or variable vector are given by
+:meth:`~porepy.numerics.ad.indexers.Indexer.owned`.
 
 """
 
@@ -71,27 +72,6 @@ class Communicator:
 
         """
         return np.ones(grid.num_cells, dtype=bool)
-
-    def owned_dofs(self, indexer: pp.ad.Indexer) -> np.ndarray:
-        """Which entries of an equation or variable vector belong to this process.
-
-        Assumes that the values of each equation or variable on a grid are stored cell
-        by cell, with the same number of values in every cell.
-
-        Parameters:
-            indexer: Equation or variable indexer describing the vector.
-
-        Returns:
-            Boolean array of ``shape=(indexer.size,)``.
-
-        """
-        owned = np.ones(indexer.size, dtype=bool)
-        if self.size == 1:
-            return owned
-        for item, dofs in indexer.indices.items():
-            cells = self.owned_cells(item.domain)
-            owned[dofs] = np.repeat(cells, dofs.size // cells.size)
-        return owned
 
     def any(self, flag: bool) -> bool:
         """Whether ``flag`` is true on any process.

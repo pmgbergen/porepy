@@ -476,3 +476,58 @@ def test_empty_indices(indexer_type: str):
     assert list(grouped) == ["x", "y"]
     assert len(grouped["x"]) == 2, "Both domains."
     assert any(dofs.size == 0 for dofs in grouped["x"].values())
+
+
+class _HalfOwned(pp.Communicator):
+    """Pretends to be one of two processes, owning the first half of each grid."""
+
+    @property
+    def size(self) -> int:
+        return 2
+
+    def owned_cells(self, grid) -> np.ndarray:
+        return np.arange(grid.num_cells) < grid.num_cells // 2
+
+
+@pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
+def test_owned_entries(indexer_type: str) -> None:
+    """All entries are owned in a sequential run, the first half of each grid's entries
+    for a communicator that owns the first half of the cells.
+
+    The mask is computed once per communicator, and cannot be modified.
+
+    """
+    # Two values per cell, stored cell by cell, for each key of the default indexer.
+    indices = {}
+    offset = 0
+    for key in get_indexer(indexer_type).indices:
+        n = 2 * key.domain.num_cells
+        indices[key] = np.arange(offset, offset + n)
+        offset += n
+    indexer = get_indexer(indexer_type=indexer_type, indices=indices)
+
+    serial = pp.Communicator()
+    assert np.all(indexer.owned(serial))
+    assert indexer.owned(serial) is indexer.owned(serial)
+    assert not indexer.owned(serial).flags.writeable
+
+    half = _HalfOwned()
+    owned = indexer.owned(half)
+    assert owned.shape == (indexer.size,)
+    for key, dofs in indices.items():
+        n = key.domain.num_cells
+        # Two values per cell, stored cell by cell.
+        np.testing.assert_array_equal(owned[dofs], np.repeat(np.arange(n) < n // 2, 2))
+    assert indexer.owned(half) is owned
+
+
+def test_size_can_be_given() -> None:
+    """The size of an indexer of a subset of a vector is that of the vector."""
+    indexer = get_indexer(
+        indexer_type="variable_indexer",
+        indices={get_unknown_key("variable_indexer"): np.array([3, 4])},
+    )
+    assert indexer.size == 2
+    sized = pp.ad.Indexer(indexer.indices, size=10)
+    assert sized.size == 10
+    assert sized.owned(pp.Communicator()).shape == (10,)

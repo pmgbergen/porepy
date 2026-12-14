@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from functools import cached_property, partial
+from functools import partial
 from typing import Optional, Sequence, cast
 
 import numpy as np
@@ -47,16 +47,6 @@ class VectorContext:
     )
     """Results of :meth:`select`, by the tags."""
 
-    @cached_property
-    def owned(self) -> np.ndarray:
-        """Boolean mask of the entries of the vector that this process owns.
-
-        Computed by :meth:`~porepy.grids.communicator.Communicator.owned_dofs` on first
-        use and kept for the lifetime of the context.
-
-        """
-        return self.comm.owned_dofs(self.indexer)
-
     def select(self, tags: Sequence[pp.solvers.OperatorTag] | None) -> pp.ad.Indexer:
         """Get the variables or equations of the vector given by tags.
 
@@ -69,8 +59,8 @@ class VectorContext:
         Returns:
             :attr:`indexer` if ``tags`` is None. Otherwise an indexer of the selected
             variables or equations, with their indices in the vector described by this
-            context. Its :attr:`~porepy.numerics.ad.indexers.Indexer.size` is the
-            number of selected entries, not the size of that vector.
+            context. Its :attr:`~porepy.numerics.ad.indexers.Indexer.size` is that
+            of the whole vector.
 
         """
         if tags is None:
@@ -80,7 +70,8 @@ class VectorContext:
             indices = self.indexer.indices
             selected, _ = self.indexer.filter_by_tags(tags=tags, model=self.model)
             self._selections[key] = pp.ad.Indexer(
-                {item: indices[item] for item in selected if item in indices}
+                {item: indices[item] for item in selected if item in indices},
+                size=self.indexer.size,
             )
         return self._selections[key]
 
@@ -114,7 +105,7 @@ def _normalized_euclidean_norm(values: np.ndarray, comm: pp.Communicator) -> flo
 
     Parameters:
         values: The entries of the array owned by this process, see
-            :meth:`~porepy.grids.communicator.Communicator.owned_dofs`. All entries if
+            :meth:`~porepy.numerics.ad.indexers.Indexer.owned`. All entries if
             the communicator is serial.
         comm: The communicator of the grid. The norm of the whole array is computed
             (collective).
@@ -145,7 +136,7 @@ def _norms_by_name(
 
     """
     comm = context.comm
-    owned = context.owned
+    owned = context.indexer.owned(comm)
     norms = {}
     # Names without entries here must be kept: a process without e.g. fracture cells
     # still takes part in the reductions for the fracture unknowns.
@@ -175,7 +166,11 @@ class EuclideanMetric(Metric):
             Dictionary with the key ``"norm"`` and the norm as value.
 
         """
-        return {"norm": _normalized_euclidean_norm(values[context.owned], context.comm)}
+        return {
+            "norm": _normalized_euclidean_norm(
+                values[context.indexer.owned(context.comm)], context.comm
+            )
+        }
 
 
 class VariableBasedEuclideanMetric(Metric):

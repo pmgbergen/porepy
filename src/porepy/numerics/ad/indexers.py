@@ -72,29 +72,68 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
             in a sense that if key A goes before key B, indices of key A are located
             before indices of key B. Ordering is not validated, so passing incorrect
             ordering may lead to errors.
+        size: ``default=None``
+
+            Length of the vector described by the indexer. By default, it is the
+            number of indices. Give it if ``indices`` are positions in a longer vector
+            and only some of its operators are listed.
 
     """
 
-    def __init__(self, indices: dict[EquationOrVariableType, np.ndarray]) -> None:
+    def __init__(
+        self,
+        indices: dict[EquationOrVariableType, np.ndarray],
+        size: int | None = None,
+    ) -> None:
         self.indices: dict[EquationOrVariableType, np.ndarray] = indices
         """An ordered mapping of atomic operators to their indices. The keys are
         ordered, in a sense that if key A goes before key B, indices of key A are
         located before indices of key B.
 
         """
-        self.size: int = sum(x.size for x in self.indices.values())
+        self.size: int = (
+            sum(x.size for x in self.indices.values()) if size is None else size
+        )
         """Number of indices in a vector of multiple operators that corresponds to this
         indexer.
 
         This is the length of the vector on this process. On a partitioned (MPI) grid
         it includes ghost cells, so it is neither the size of the global problem nor
         the number of unknowns owned here. For those, use
-        ``owned = mdg.comm.owned_dofs(indexer)``, a boolean mask of the entries owned
+        ``owned = indexer.owned(mdg.comm)``, a boolean mask of the entries owned
         by this process: ``owned.sum()`` is the number of unknowns owned here, and
         ``mdg.comm.sum(owned.sum())`` is the global number of unknowns (collective).
         In the sequential case all entries are owned, so both equal :attr:`size`.
 
         """
+
+        self._owned: dict[pp.Communicator, np.ndarray] = {}
+        """Results of :meth:`owned`, by communicator."""
+
+    def owned(self, comm: pp.Communicator) -> np.ndarray:
+        """Which entries of the vector belong to this process.
+
+        Assumes that the values of each equation or variable on a grid are stored cell
+        by cell, with the same number of values in every cell. The result is computed
+        once per communicator and kept, since the indexer does not change.
+
+        Parameters:
+            comm: The communicator of the grid.
+
+        Returns:
+            Boolean array of ``shape=(size,)``. It is read-only. All entries are True
+            for a sequential communicator.
+
+        """
+        if comm not in self._owned:
+            owned = np.ones(self.size, dtype=bool)
+            if comm.size > 1:
+                for item, dofs in self.indices.items():
+                    cells = comm.owned_cells(item.domain)
+                    owned[dofs] = np.repeat(cells, dofs.size // cells.size)
+            owned.flags.writeable = False
+            self._owned[comm] = owned
+        return self._owned[comm]
 
     def projection_indices(self, operators: list[EquationOrVariableType]) -> np.ndarray:
         """Create a projection index array from the system vector represented
