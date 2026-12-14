@@ -63,16 +63,20 @@ class Grid:
             subdomains of the mixed-dimensional grid; this is not checked.
         cell_l2g: ``default=None``
 
-            Index of each cell in the global grid. See :attr:`cell_l2g`.
+            Index of each cell in the global grid. ``None`` in a sequential run.
+            See :attr:`cell_l2g`.
         cell_owner: ``default=None``
 
-            Rank owning each cell. See :attr:`cell_owner`.
+            Rank owning each cell. ``None`` in a sequential run.
+            See :attr:`cell_owner`.
         face_l2g: ``default=None``
 
-            Index of each face in the global grid. See :attr:`face_l2g`.
+            Index of each face in the global grid. ``None`` in a sequential run.
+            See :attr:`face_l2g`.
         node_l2g: ``default=None``
 
-            Index of each node in the global grid. See :attr:`node_l2g`.
+            Index of each node in the global grid. ``None`` in a sequential run.
+            See :attr:`node_l2g`.
 
     Raises:
         ValueError: If the cell_faces are not consistently oriented.
@@ -110,16 +114,33 @@ class Grid:
             raise ValueError("A grid has to be of dimension 0, 1, 2, or 3.")
 
         self.cell_l2g: Optional[np.ndarray] = cell_l2g
-        """Index of each cell in the global grid. Not ``None`` only for a grid of a
-        local (MPI) mdg, see :mod:`pp_solvers.parallel.local_mdg`."""
+        """Index of each cell in the global grid.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local (MPI)
+        mdg, see :mod:`pp_solvers.parallel.local_mdg`.
+
+        """
         self.cell_owner: Optional[np.ndarray] = cell_owner
-        """Rank owning each cell. Not ``None`` only for a grid of a local (MPI) mdg."""
+        """Rank owning each cell.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local (MPI)
+        mdg.
+
+        """
         self.face_l2g: Optional[np.ndarray] = face_l2g
-        """Index of each face in the global grid. Not ``None`` only for a grid of a
-        local (MPI) mdg."""
+        """Index of each face in the global grid.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local (MPI)
+        mdg.
+
+        """
         self.node_l2g: Optional[np.ndarray] = node_l2g
-        """Index of each node in the global grid. Not ``None`` only for a grid of a
-        local (MPI) mdg."""
+        """Index of each node in the global grid.
+
+        It is ``None`` in a sequential run, and set only for a grid of a local (MPI)
+        mdg.
+
+        """
 
         self.dim: int = dim
         """Grid dimension. Should be in ``{0, 1, 2, 3}``."""
