@@ -678,59 +678,6 @@ class NewtonSolver(NonlinearSolverBase):
 
         return convergence_status, divergence_status
 
-    def check_convergence(
-        self,
-        model: pp.PorePyModel,
-        nonlinear_increment: np.ndarray,
-    ) -> tuple[
-        ConvergenceStatusCollection,
-        ConvergenceStatusCollection,
-        ConvergenceInfoCollection,
-    ]:
-        """Check convergence and divergence based on passed criteria.
-
-        Parameters:
-            model: The model instance specifying the problem to be solved.
-            nonlinear_increment: Newly obtained solution increment vector.
-
-        Returns:
-            Tuple containing:
-                - ConvergenceStatusCollection: Status and info about convergence.
-                - ConvergenceStatusCollection: Status and info about divergence.
-                - ConvergenceInfoCollection: Detailed information about the
-                    convergence process.
-
-        """
-        # Fetch the residual and current iterate.
-        residual = model.equation_system.assemble(evaluate_jacobian=False)
-        iterate = model.equation_system.get_variable_values(iterate_index=0)
-
-        variables = pp.VectorContext(model, model.equation_system.variable_indexer)
-        equations = pp.VectorContext(model, model.equation_system.equation_indexer)
-
-        # Check convergence status based on current iteration.
-        convergence_status, convergence_info = self.convergence_criteria.check(
-            increment=nonlinear_increment,
-            reference_increment=iterate,
-            residual=residual,
-            reference_residual=residual,
-            increment_context=variables,
-            residual_context=equations,
-        )
-
-        # Check divergence status based on current iteration.
-        divergence_status = self.divergence_criteria.check(
-            increment=nonlinear_increment,
-            reference_increment=iterate,
-            residual=residual,
-            reference_residual=residual,
-            num_iterations=self.iteration_index,
-            increment_context=variables,
-            residual_context=equations,
-        )
-
-        return convergence_status, divergence_status, convergence_info
-
     def logging(self, convergence_info: ConvergenceInfoCollection) -> None:
         """Log the current state of the nonlinear solver.
 
