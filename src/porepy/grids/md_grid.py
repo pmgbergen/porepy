@@ -21,6 +21,7 @@ from scipy import sparse as sps
 
 import porepy as pp
 from porepy.grids import mortar_grid
+from porepy.grids.communicator import Communicator
 
 if TYPE_CHECKING:
     from porepy.utils.porepy_types import GridLike
@@ -30,11 +31,26 @@ class MixedDimensionalGrid:
     """Container for the hierarchy of grids formed by fractures and their intersections
     along with a surrounding matrix.
 
+    Parameters:
+        comm: ``default=None``
+
+            Communicator for global operations on a partitioned grid, see
+            :attr:`comm`. If None, a sequential communicator is created.
+
     """
 
-    def __init__(self) -> None:
+    def __init__(self, comm: Optional[Communicator] = None) -> None:
         self.name = "Mixed-dimensional grid"
         """Name of the md-grid, initiated as ``'Mixed-dimensional grid'``."""
+
+        self.comm: Communicator = Communicator() if comm is None else comm
+        """Global operations over the domain (sums, maxima, ...).
+
+        Use it instead of plain numpy reductions to keep code valid on a partitioned
+        grid. It is sequential unless a communicator of a partitioned grid is passed to
+        the constructor.
+
+        """
 
         self.global_num_cells: Optional[list[int]] = None
         """Number of cells of every grid of the global mdg, in the order
@@ -726,7 +742,7 @@ class MixedDimensionalGrid:
             Copy of this mixed-dimensional grid.
 
         """
-        mdg_copy: pp.MixedDimensionalGrid = MixedDimensionalGrid()
+        mdg_copy: pp.MixedDimensionalGrid = MixedDimensionalGrid(self.comm)
         mdg_copy.global_num_cells = self.global_num_cells
         mdg_copy.global_num_subdomains = self.global_num_subdomains
         mdg_copy._subdomain_data = self._subdomain_data.copy()
