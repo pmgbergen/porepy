@@ -88,8 +88,11 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
 
         This is the length of the vector on this process. On a partitioned (MPI) grid
         it includes ghost cells, so it is neither the size of the global problem nor
-        the number of unknowns owned here: for those, use
-        ``mdg.comm.owned_dofs(indexer)`` and ``mdg.comm.sum``.
+        the number of unknowns owned here. For those, use
+        ``owned = mdg.comm.owned_dofs(indexer)``, a boolean mask of the entries owned
+        by this process: ``owned.sum()`` is the number of unknowns owned here, and
+        ``mdg.comm.sum(owned.sum())`` is the global number of unknowns (collective).
+        In the sequential case all entries are owned, so both equal :attr:`size`.
 
         """
 
