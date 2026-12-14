@@ -32,23 +32,18 @@ def test_serial_reductions():
     comm, sd = pp.MixedDimensionalGrid().comm, _grid()
     values = np.array([1.0, 2.0, 3.0, 4.0])
     assert comm.size == 1 and comm.rank == 0
-    assert comm.sum(values, sd) == 10
-    assert comm.max(values, sd) == 4 and comm.min(values, sd) == 1
+    assert comm.sum(values) == 10
+    assert comm.max(values) == 4 and comm.min(values) == 1
     assert comm.max(np.zeros(0)) == -np.inf
     assert comm.any(True) and not comm.any(False)
 
 
-def test_ghost_values_are_left_out():
+def test_owned_cells_select_values_to_reduce():
     comm, sd = _HalfOwned(), _grid()
     values = np.array([1.0, 2.0, 30.0, 40.0])
-    assert comm.sum(values, sd) == 3
-    assert comm.max(values, sd) == 2
-    # Two values per cell, stored cell by cell.
-    assert comm.sum(np.repeat(values, 2), sd) == 6
-    # Faces of owned cells.
-    is_owned_face = abs(sd.cell_faces) @ np.array([1, 1, 0, 0]) > 0
-    face_values = np.where(is_owned_face, 1.0, 100.0)
-    assert comm.max(face_values, sd, entity="faces") == 1
+    owned = comm.owned_cells(sd)
+    assert comm.sum(values[owned]) == 3
+    assert comm.max(values[owned]) == 2
 
 
 @pytest.mark.parametrize("kind", ["increment", "residual"])

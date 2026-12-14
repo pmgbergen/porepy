@@ -4,7 +4,8 @@ Code that needs a quantity of the whole domain (a maximum, a sum, a norm, a yes/
 decision) gets it from ``mdg.comm``, and is then correct both for serial runs and for
 runs on a partitioned grid::
 
-    largest_flux = mdg.comm.max(np.abs(flux), grid=sd, entity="faces")
+    owned = mdg.comm.owned_cells(sd)
+    largest = mdg.comm.max(np.abs(values[owned]))
 
 This module is the serial version and knows nothing about MPI. A partitioned mdg
 carries a subclass of :class:`Communicator` (see ``pp_solvers.parallel``), where each
@@ -105,87 +106,39 @@ class Communicator:
         """
         return bool(self._allreduce(float(bool(flag)), "max"))
 
-    def sum(
-        self, values: np.ndarray | float, grid: pp.Grid | pp.MortarGrid | None = None
-    ) -> float:
+    def sum(self, values: np.ndarray | float) -> float:
         """Sum over the whole domain.
 
         Parameters:
-            values: Values of this process. If ``grid`` is given, cell values on that
-                grid (one or several per cell, stored cell by cell), and ghost cells
-                are left out. Otherwise all values are counted.
-            grid: The grid the values live on.
+            values: Values of this process. Select the owned entries first, e.g. with
+                :meth:`owned_cells`, or ghost values are counted twice.
 
         Returns:
             The sum.
 
         """
-        return self._allreduce(float(np.sum(self._select(values, grid))), "sum")
+        return self._allreduce(float(np.sum(values)), "sum")
 
-    def max(
-        self,
-        values: np.ndarray | float,
-        grid: pp.Grid | pp.MortarGrid | None = None,
-        entity: Literal["cells", "faces"] = "cells",
-    ) -> float:
+    def max(self, values: np.ndarray | float) -> float:
         """Maximum over the whole domain.
 
         Parameters:
-            values: As in :meth:`sum`, or face values if ``entity`` is ``"faces"``.
-            grid: The grid the values live on.
-            entity: Whether the values are cell or face values.
+            values: Values of this process, see :meth:`sum`.
 
         Returns:
             The maximum; ``-inf`` if there are no values anywhere.
 
         """
-        selected = self._select(values, grid, entity)
-        return self._allreduce(float(np.max(selected, initial=-np.inf)), "max")
+        return self._allreduce(float(np.max(values, initial=-np.inf)), "max")
 
-    def min(
-        self,
-        values: np.ndarray | float,
-        grid: pp.Grid | pp.MortarGrid | None = None,
-        entity: Literal["cells", "faces"] = "cells",
-    ) -> float:
+    def min(self, values: np.ndarray | float) -> float:
         """Minimum over the whole domain, see :meth:`max`.
 
         Parameters:
-            values: As in :meth:`max`.
-            grid: The grid the values live on.
-            entity: Whether the values are cell or face values.
+            values: Values of this process, see :meth:`sum`.
 
         Returns:
             The minimum; ``inf`` if there are no values anywhere.
 
         """
-        selected = self._select(values, grid, entity)
-        return self._allreduce(float(np.min(selected, initial=np.inf)), "min")
-
-    def _select(
-        self,
-        values: np.ndarray | float,
-        grid: pp.Grid | pp.MortarGrid | None,
-        entity: Literal["cells", "faces"] = "cells",
-    ) -> np.ndarray:
-        """The values this process contributes to a reduction.
-
-        Parameters:
-            values: Values on this process.
-            grid: The grid they live on, or None to keep all of them.
-            entity: Whether they are cell or face values.
-
-        Returns:
-            The values of owned cells, or of the faces of owned cells. The latter are
-            the faces on which a local discretization is exact. A face between two
-            processes counts for both, which does not matter for a maximum or minimum
-            (:meth:`sum` does not accept face values).
-
-        """
-        array = np.ravel(values)
-        if grid is None or self.size == 1 or array.size == 0:
-            return array
-        owned = self.owned_cells(grid)
-        if entity == "faces":
-            owned = abs(grid.cell_faces) @ owned.astype(int) > 0  # type: ignore
-        return array[np.repeat(owned, array.size // owned.size)]
+        return self._allreduce(float(np.min(values, initial=np.inf)), "min")
