@@ -40,6 +40,9 @@ class TensorGrid(Grid):
         name: ``default=None``
 
             Name for the grid. If None, the grid will be called ``'TensorGrid'``.
+        id: ``default=None``
+
+            Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
 
     """
 
@@ -49,6 +52,7 @@ class TensorGrid(Grid):
         y: Optional[np.ndarray] = None,
         z: Optional[np.ndarray] = None,
         name: Optional[str] = None,
+        id: Optional[int] = None,
     ) -> None:
         if name is None:
             name = "TensorGrid"
@@ -59,15 +63,15 @@ class TensorGrid(Grid):
         if y is None:
             nodes, face_nodes, cell_faces = self._create_1d_grid(x)
             self.cart_dims = np.array([x.size - 1])
-            super().__init__(1, nodes, face_nodes, cell_faces, name)
+            super().__init__(1, nodes, face_nodes, cell_faces, name, id=id)
         elif z is None:
             nodes, face_nodes, cell_faces = self._create_2d_grid(x, y)
             self.cart_dims = np.array([x.size, y.size]) - 1
-            super().__init__(2, nodes, face_nodes, cell_faces, name)
+            super().__init__(2, nodes, face_nodes, cell_faces, name, id=id)
         else:
             nodes, face_nodes, cell_faces = self._create_3d_grid(x, y, z)
             self.cart_dims = np.array([x.size, y.size, z.size]) - 1
-            super().__init__(3, nodes, face_nodes, cell_faces, name)
+            super().__init__(3, nodes, face_nodes, cell_faces, name, id=id)
 
     def _create_1d_grid(
         self, nodes_x: np.ndarray
@@ -365,6 +369,9 @@ class CartGrid(TensorGrid):
 
             If None, the number of cells in each direction is used, i.e. the cells
             will be of unit size.
+        id: ``default=None``
+
+            Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
 
     """
 
@@ -372,6 +379,7 @@ class CartGrid(TensorGrid):
         self,
         nx: np.ndarray,
         physdims: Optional[Union[np.ndarray, dict[str, float]]] = None,
+        id: Optional[int] = None,
     ) -> None:
         dims = np.asarray(nx).shape
         xmin, ymin, zmin = 0.0, 0.0, 0.0
@@ -397,19 +405,19 @@ class CartGrid(TensorGrid):
         # TensorGrid constructor
         if len(dims) == 0:
             nodes_x = xmin + np.linspace(0, physdims, nx + 1)
-            super().__init__(nodes_x.T, name=name)
+            super().__init__(nodes_x.T, name=name, id=id)
         elif dims[0] == 1:
             nodes_x = np.linspace(0, physdims, nx[0] + 1).ravel()
-            super().__init__(nodes_x, name=name)
+            super().__init__(nodes_x, name=name, id=id)
         elif dims[0] == 2:
             nodes_x = xmin + np.linspace(0, physdims[0], nx[0] + 1)
             nodes_y = ymin + np.linspace(0, physdims[1], nx[1] + 1)
-            super().__init__(nodes_x, nodes_y, name=name)
+            super().__init__(nodes_x, nodes_y, name=name, id=id)
         elif dims[0] == 3:
             nodes_x = xmin + np.linspace(0, physdims[0], nx[0] + 1)
             nodes_y = ymin + np.linspace(0, physdims[1], nx[1] + 1)
             nodes_z = zmin + np.linspace(0, physdims[2], nx[2] + 1)
-            super().__init__(nodes_x, nodes_y, nodes_z, name=name)
+            super().__init__(nodes_x, nodes_y, nodes_z, name=name, id=id)
         else:
             raise ValueError(
                 "Cartesian grid only implemented for up to three \

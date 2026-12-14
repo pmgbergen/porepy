@@ -1248,3 +1248,45 @@ def test_pickle_grid(g):
 
     pp.test_utils.grids.compare_grids(g, g_read)
     fn.unlink()
+
+
+def _grid_constructors() -> list:
+    """Constructors of grid types. Used to test passing the id explicitly."""
+    nodes = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    return [
+        lambda **kw: pp.CartGrid([2, 2], **kw),
+        lambda **kw: pp.TensorGrid(np.arange(3), np.arange(3), **kw),
+        lambda **kw: pp.StructuredTriangleGrid([2, 2], **kw),
+        lambda **kw: pp.StructuredTetrahedralGrid([1, 1, 1], **kw),
+        lambda **kw: pp.TriangleGrid(nodes, np.array([[0], [1], [2]]), **kw),
+        lambda **kw: pp.PointGrid(np.zeros(3), **kw),
+    ]
+
+
+@pytest.mark.parametrize("make_grid", _grid_constructors())
+def test_default_ids_come_from_the_counter(make_grid):
+    """Without an explicit id, consecutive grids get consecutive ids."""
+    first, second = make_grid(), make_grid()
+    assert second.id == first.id + 1
+
+
+@pytest.mark.parametrize("make_grid", _grid_constructors())
+def test_explicit_id(make_grid):
+    """A given id is used as is."""
+    assert make_grid(id=7).id == 7
+
+
+@pytest.mark.parametrize("make_grid", _grid_constructors())
+def test_explicit_ids_do_not_advance_the_counter(make_grid):
+    """A given id does not consume a value of the counter."""
+    before = make_grid().id
+    make_grid(id=100)
+    after = make_grid().id
+    assert after == before + 1
+
+
+def test_explicit_id_of_general_grid():
+    """The base class accepts an id."""
+    sd = pp.CartGrid([2, 2])
+    general = pp.Grid(sd.dim, sd.nodes, sd.face_nodes, sd.cell_faces, "general", id=7)
+    assert general.id == 7
