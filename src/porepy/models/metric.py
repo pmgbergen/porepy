@@ -56,25 +56,21 @@ class Metric(ABC):
         return self
 
 
-def _normalized_euclidean_norm(
-    values: np.ndarray, comm: pp.Communicator | None = None
-) -> float:
+def _normalized_euclidean_norm(values: np.ndarray, comm: pp.Communicator) -> float:
     """Compute the Euclidean norm of an array, normalized by the root of its size.
 
     Parameters:
-        values: Array to compute the norm of.
-        comm: If given, ``values`` are this process's owned entries of a distributed
-            array, and the norm of the whole array is computed (collective).
+        values: The entries of the array owned by this process, see
+            :meth:`~porepy.grids.communicator.Communicator.owned_dofs`. All entries if
+            the communicator is serial.
+        comm: The communicator of the grid. The norm of the whole array is computed
+            (collective).
 
     Returns:
-        Normalized norm of ``values``. Zero if ``values`` is empty.
+        Normalized norm of the whole array. Zero if it is empty.
 
     """
-    if comm is None:
-        return float(
-            np.linalg.norm(values) / np.sqrt(values.size) if values.size > 0 else 0.0
-        )
-    squares = comm.sum(float(np.sum(np.abs(values) ** 2)))
+    squares = comm.sum(float(np.vdot(values, values)))
     size = comm.sum(values.size)
     return float(np.sqrt(squares / size)) if size > 0 else 0.0
 
@@ -96,7 +92,7 @@ def _norms_by_name(
     if comm.size == 1:
         return {
             name: _normalized_euclidean_norm(
-                values[np.concatenate(list(domains.values()))]
+                values[np.concatenate(list(domains.values()))], comm
             )
             for name, domains in indexer.group_by_name().items()
         }
@@ -148,9 +144,9 @@ class EuclideanMetric(Metric):
 
     """
 
-    _comm: pp.Communicator | None = None
-    """Set by :meth:`setup` for a parallel model."""
-    _owned: np.ndarray
+    _comm: pp.Communicator = pp.Communicator()
+    """Serial unless set by :meth:`setup` for a parallel model."""
+    _owned: np.ndarray | None = None
     """Owned entries of the vectors, set together with :attr:`_comm`."""
 
     def setup(self, comm: pp.Communicator, indexer: pp.ad.Indexer) -> Metric:
@@ -181,7 +177,7 @@ class EuclideanMetric(Metric):
             Dictionary with the key ``"norm"`` and the norm as value.
 
         """
-        if self._comm is not None:
+        if self._owned is not None:
             values = values[self._owned]
         return {"norm": _normalized_euclidean_norm(values, self._comm)}
 
