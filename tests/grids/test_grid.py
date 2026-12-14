@@ -1248,3 +1248,52 @@ def test_pickle_grid(g):
 
     pp.test_utils.grids.compare_grids(g, g_read)
     fn.unlink()
+
+
+def test_explicit_id_of_general_grid():
+    """The base class accepts an id."""
+    sd = pp.CartGrid([2, 2])
+    general = pp.Grid(sd.dim, sd.nodes, sd.face_nodes, sd.cell_faces, "general", id=7)
+    assert general.id == 7
+
+
+def test_global_index_maps_are_none_by_default():
+    """A grid built without the maps, as in a sequential run, has them as None."""
+    sd = pp.CartGrid([2, 2])
+    assert sd.cell_l2g is None and sd.cell_owner is None
+    assert sd.face_l2g is None and sd.node_l2g is None
+
+
+def test_global_index_maps_given_to_constructor_are_stored():
+    """The maps passed to the constructor are stored on the grid."""
+    sd = pp.CartGrid([2])
+    cells, owner = np.array([4, 5]), np.array([0, 1])
+    faces, nodes = np.array([7, 8, 9]), np.array([7, 8, 9])
+    general = pp.Grid(
+        sd.dim,
+        sd.nodes,
+        sd.face_nodes,
+        sd.cell_faces,
+        "general",
+        cell_l2g=cells,
+        cell_owner=owner,
+        face_l2g=faces,
+        node_l2g=nodes,
+    )
+    assert np.all(general.cell_l2g == cells) and np.all(general.cell_owner == owner)
+    assert np.all(general.face_l2g == faces) and np.all(general.node_l2g == nodes)
+
+
+def test_copy_keeps_global_index_maps():
+    """A copy of a grid carries the same maps, and does not share the arrays."""
+    sd = pp.CartGrid([2])
+    sd.cell_l2g, sd.cell_owner = np.array([4, 5]), np.array([0, 1])
+    sd.face_l2g, sd.node_l2g = np.array([7, 8, 9]), np.array([7, 8, 9])
+    copied = sd.copy()
+    assert np.all(copied.cell_l2g == sd.cell_l2g)
+    assert np.all(copied.cell_owner == sd.cell_owner)
+    assert np.all(copied.face_l2g == sd.face_l2g)
+    assert np.all(copied.node_l2g == sd.node_l2g)
+    assert copied.cell_l2g is not sd.cell_l2g
+
+    assert pp.CartGrid([2]).copy().cell_l2g is None

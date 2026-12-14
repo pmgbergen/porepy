@@ -21,6 +21,7 @@ import scipy.sparse as sps
 import porepy as pp
 from porepy.applications.test_utils.grids import fix_cell_faces
 from porepy.fracs import meshing
+from porepy.grids.mortar_grid import MortarSides
 
 """Simple testing of 1d mortar grid mapping"""
 
@@ -1146,3 +1147,27 @@ def test_pickle_mortar_grid(g):
 
     # Delete the file.
     file_name.unlink()
+
+
+def test_explicit_id_of_mortar_grid():
+    """Mortar grids accept an id."""
+    sd = pp.CartGrid([2])
+    sd.compute_geometry()
+    side_grids = {MortarSides.LEFT_SIDE: sd}
+    intf = pp.MortarGrid(1, side_grids, id=3)
+    default = pp.MortarGrid(1, side_grids)
+    assert intf.id == 3
+    assert default.id != 3
+
+
+def test_global_index_maps_of_mortar_grid():
+    """The maps are None by default and stored if given to the constructor."""
+    sd = pp.CartGrid([2])
+    sd.compute_geometry()
+    side_grids = {MortarSides.LEFT_SIDE: sd}
+    default = pp.MortarGrid(1, side_grids)
+    assert default.cell_l2g is None and default.cell_owner is None
+
+    cells, owner = np.array([4, 5]), np.array([0, 1])
+    intf = pp.MortarGrid(1, side_grids, cell_l2g=cells, cell_owner=owner)
+    assert np.all(intf.cell_l2g == cells) and np.all(intf.cell_owner == owner)
