@@ -1436,10 +1436,10 @@ def invert_diagonal_blocks(
         inv_compiled_function = _get_inv_compiled_function()
         # The kernel inverts the blocks in parallel (numba prange), and each inversion
         # is a LAPACK call. A multithreaded BLAS would start its own threads within
-        # every numba worker; this oversubscribes the cores, slows the inversion down
-        # by an order of magnitude, and can crash when numba uses its TBB threading
-        # layer (issue 1857). The parallelism should come from the loop over blocks, so
-        # BLAS is kept single-threaded while the kernel runs.
+        # every numba worker; this oversubscribes the cores, slows the inversion; and
+        # can crash when numba uses its TBB threading layer (gh-1857). The threadpool
+        # limits context manager ensures that the parallelism is controlled by the loop
+        # over blocks, so BLAS is kept single-threaded while the kernel runs.
         with threadpool_limits(limits=1, user_api="blas"):
             inv_a = inv_compiled_function(is_csr_q, data, indices, indptr, sz)
         return inv_a
