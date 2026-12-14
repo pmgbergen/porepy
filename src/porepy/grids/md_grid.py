@@ -36,6 +36,16 @@ class MixedDimensionalGrid:
         self.name = "Mixed-dimensional grid"
         """Name of the md-grid, initiated as ``'Mixed-dimensional grid'``."""
 
+        self.global_num_cells: Optional[list[int]] = None
+        """Number of cells of every grid of the global mdg, in the order
+        ``subdomains() + interfaces()``. None in a sequential run; set after
+        construction on a local mdg, i.e. one that holds a part of a partitioned global
+        mdg."""
+
+        self.global_num_subdomains: Optional[int] = None
+        """Number of subdomains of the global mdg. None in a sequential run; set after
+        construction on a local mdg."""
+
         self._subdomain_data: dict[pp.Grid, dict] = {}
         """Dictionary storing data associated with subdomains."""
 
@@ -701,6 +711,8 @@ class MixedDimensionalGrid:
 
         """
         mdg_copy: pp.MixedDimensionalGrid = MixedDimensionalGrid()
+        mdg_copy.global_num_cells = self.global_num_cells
+        mdg_copy.global_num_subdomains = self.global_num_subdomains
         mdg_copy._subdomain_data = self._subdomain_data.copy()
         mdg_copy._interface_data = self._interface_data.copy()
         mdg_copy._interface_to_subdomains = self._interface_to_subdomains.copy()
