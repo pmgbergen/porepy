@@ -580,10 +580,19 @@ class NewtonSolver(NonlinearSolverBase):
         Each entry that would take its variable outside the range stated by
         :meth:`~porepy.models.solution_strategy.SolutionStrategy.variable_bounds` is
         shortened to end on the bound; all other entries are left exactly as they
-        are. The updated iterate is thus the projection of the Newton update onto
-        the admissible box. Since the box is convex and contains the current iterate,
-        any relaxation of the capped increment, as by a line search, stays admissible
-        too. An iterate that is already outside the box is moved onto it.
+        are.
+
+        Specifically, let ``x`` be the current iterate of a dof, ``dx`` its increment
+        and ``[l, u]`` the range of its variable. The returned increment of the dof is
+
+        - ``l - x`` if ``x + dx < l``,
+        - ``u - x`` if ``x + dx > u``,
+        - ``dx`` otherwise.
+
+        Dofs of variables without bounds have ``l = -inf`` and ``u = inf``, and are
+        thus never capped. Bounds are evaluated relative to the updated iterate
+        ``x + dx``, not to the increment itself: An increment of ``-0.5`` for a
+        variable with lower bound ``0`` is capped only if ``x < 0.5``.
 
         Parameters:
             model: The model instance specifying the problem to be solved.
@@ -621,8 +630,9 @@ class NewtonSolver(NonlinearSolverBase):
             variables=self.get_active_variables(model), iterate_index=0
         )
         updated = iterate + increment
-        # Only entries that leave the box are replaced, so that the others are not
-        # perturbed by the round-off of subtracting the iterate again.
+        # Where the updated iterate falls below the lower bound, replace the increment
+        # by the one that takes the iterate exactly onto the lower bound; elsewhere,
+        # keep the increment. Then do the same for the upper bound.
         capped = np.where(updated < lower, lower - iterate, increment)
         capped = np.where(updated > upper, upper - iterate, capped)
         num_capped = np.count_nonzero((updated < lower) | (updated > upper))
@@ -710,11 +720,6 @@ class NewtonSolver(NonlinearSolverBase):
         iterate pinned to a bound, with its equation unbalanced there, could pass the
         increment criteria and be accepted. A bound the true solution lies on is not
         supported either way.
-
-        A model without variable bounds is never capped, and its status is left as it
-        is. A solver without convergence criteria, as for a linear problem, accepts its
-        single iteration regardless: it has no iteration limit either, so holding it
-        would never end.
 
         Parameters:
             model: The model instance specifying the problem to be solved.

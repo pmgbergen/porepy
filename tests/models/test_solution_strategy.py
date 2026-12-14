@@ -928,6 +928,49 @@ def test_prepare_simulation_twice_after_class_swap():
     assert abs(jac - jac_original).max() < 1e-12 * max(1.0, abs(jac_original).max())
 
 
+@pytest.mark.parametrize(
+    "variable_bounds, expected",
+    [
+        # Without the parameter, no variable is bounded.
+        (None, {}),
+        # The model has kg scaled by 1e5 and K by 10, and a value in simulation units
+        # is the SI value divided by the scaling of its unit. A pascal is a kilogram per
+        # metre per second squared, so 1e5 Pa becomes 1, while 273.16 K and 647 K
+        # become 27.316 and 64.7. The infinite bound is unaffected.
+        (
+            {"pressure": (1e5, np.inf), "temperature": (273.16, 647.0)},
+            {"pressure": (1.0, np.inf), "temperature": (27.316, 64.7)},
+        ),
+        # A misspelt variable name and an inverted range must not pass silently.
+        ({"presure": (0.0, np.inf)}, ValueError),
+        ({"temperature": (647.0, 273.16)}, ValueError),
+    ],
+)
+def test_variable_bounds(variable_bounds: Optional[dict], expected: Any):
+    """Bounds are given in SI units and must come back in simulation units.
+
+    A failure in the conversion means that the bounds a nonlinear solver enforces
+    differ from those the user stated by the unit scaling, which is silent unless the
+    scaling is unitary.
+
+    """
+    params: dict[str, Any] = {"units": pp.Units(kg=1e5, K=10.0)}
+    if variable_bounds is not None:
+        params["variable_bounds"] = variable_bounds
+    model = pp.MassAndEnergyBalance(params)
+    model.prepare_simulation()
+
+    if expected is ValueError:
+        with pytest.raises(ValueError):
+            model.variable_bounds()
+        return
+
+    bounds = model.variable_bounds()
+    assert bounds.keys() == expected.keys()
+    for name, expected_range in expected.items():
+        assert np.allclose(bounds[name], expected_range)
+
+
 if __name__ == "__main__":
     # Generate the stored output of an uninterrupted run.
     shutil.rmtree(RESTART_DATA_DIR, ignore_errors=True)
@@ -937,52 +980,3 @@ if __name__ == "__main__":
     for file in RESTART_DATA_DIR.glob("data_*"):
         if int(file.stem.split("_")[-1]) < RESTART_END_STEP:
             file.unlink()
-
-
-def mass_and_energy_model(variable_bounds: dict) -> pp.MassAndEnergyBalance:
-    """A mass and energy balance with non-unitary mass and temperature scaling."""
-    model = pp.MassAndEnergyBalance(
-        {
-            "units": pp.Units(kg=1e5, K=10.0),
-            "variable_bounds": variable_bounds,
-        }
-    )
-    model.prepare_simulation()
-    return model
-
-
-def test_variable_bounds_are_converted_to_simulation_units():
-    """Bounds are given in SI and must come back in simulation units.
-
-    A failure means that the bounds a nonlinear solver enforces differ from those the
-    user stated by the unit scaling, which is silent unless the scaling is unitary.
-
-    """
-    model = mass_and_energy_model(
-        {"pressure": (1e5, np.inf), "temperature": (273.16, 647.0)}
-    )
-    bounds = model.variable_bounds()
-    assert bounds.keys() == {"pressure", "temperature"}
-    # A pascal is a kilogram per metre per second squared, scaled here by 1e5.
-    assert np.allclose(bounds["pressure"], (1.0, np.inf))
-    assert np.allclose(bounds["temperature"], (27.316, 64.7))
-
-
-def test_variable_bounds_default_to_none():
-    """Without the parameter, no variable is bounded."""
-    model = mass_and_energy_model({})
-    assert model.variable_bounds() == {}
-
-
-@pytest.mark.parametrize(
-    "variable_bounds",
-    [
-        {"presure": (0.0, np.inf)},
-        {"temperature": (647.0, 273.16)},
-    ],
-)
-def test_variable_bounds_reject_malformed_ranges(variable_bounds: dict):
-    """A misspelt variable name or an inverted range must not pass silently."""
-    model = mass_and_energy_model(variable_bounds)
-    with pytest.raises(ValueError):
-        model.variable_bounds()
