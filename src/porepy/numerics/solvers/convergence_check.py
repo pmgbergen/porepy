@@ -328,10 +328,8 @@ class NanDivergenceCriterion(DivergenceCriterion):
 
         """
         value, context = kwargs["value"], kwargs["context"]
-        comm = context.comm
-        owned = comm.owned_dofs(context.indexer)
         # All processes must agree.
-        if comm.any(bool(np.isnan(value[owned]).any())):
+        if context.comm.any(bool(np.isnan(value[context.owned]).any())):
             logger.info(self.divergence_msg())
             return ConvergenceStatus.FAILED
         return ConvergenceStatus.CONVERGED

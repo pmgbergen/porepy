@@ -7,8 +7,8 @@ From plain Euclidean norms to model-specific L2 norms of states and equations.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from functools import partial
+from dataclasses import dataclass, field
+from functools import cached_property, partial
 from typing import Optional, Sequence, cast
 
 import numpy as np
@@ -19,7 +19,7 @@ from porepy.numerics.ad.operator_space import OperatorSpace
 from porepy.numerics.ad.operators import DenseArray
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class VectorContext:
     """What a metric or a convergence criterion needs to know about a vector.
 
@@ -41,6 +41,48 @@ class VectorContext:
     def comm(self) -> pp.Communicator:
         """The communicator of the model's grid."""
         return self.model.mdg.comm
+
+    _selections: dict[tuple, pp.ad.Indexer] = field(
+        default_factory=dict, init=False, repr=False
+    )
+    """Results of :meth:`select`, by the tags."""
+
+    @cached_property
+    def owned(self) -> np.ndarray:
+        """Boolean mask of the entries of the vector that this process owns.
+
+        Computed by :meth:`~porepy.grids.communicator.Communicator.owned_dofs` on first
+        use and kept for the lifetime of the context.
+
+        """
+        return self.comm.owned_dofs(self.indexer)
+
+    def select(self, tags: Sequence[pp.solvers.OperatorTag] | None) -> pp.ad.Indexer:
+        """Get the variables or equations of the vector given by tags.
+
+        The result is computed once per set of tags and kept.
+
+        Parameters:
+            tags: Tags defining a subset of variables or equations. If None, all of
+                them are selected.
+
+        Returns:
+            :attr:`indexer` if ``tags`` is None. Otherwise an indexer of the selected
+            variables or equations, with their indices in the vector described by this
+            context. Its :attr:`~porepy.numerics.ad.indexers.Indexer.size` is the
+            number of selected entries, not the size of that vector.
+
+        """
+        if tags is None:
+            return self.indexer
+        key = tuple(tags)
+        if key not in self._selections:
+            indices = self.indexer.indices
+            selected, _ = self.indexer.filter_by_tags(tags=tags, model=self.model)
+            self._selections[key] = pp.ad.Indexer(
+                {item: indices[item] for item in selected if item in indices}
+            )
+        return self._selections[key]
 
 
 class Metric(ABC):
@@ -95,7 +137,7 @@ def _norms_by_name(
         context: Describes ``values``.
         values: A vector of variables or equations.
         selection: The variables or equations to compute the norms for, with their
-            indices in ``values``, see :meth:`_TagSelection._select`.
+            indices in ``values``, see :meth:`VectorContext.select`.
 
     Returns:
         Dictionary mapping each name to the norm of its block. A name that has no
@@ -103,7 +145,7 @@ def _norms_by_name(
 
     """
     comm = context.comm
-    owned = comm.owned_dofs(context.indexer)
+    owned = context.owned
     norms = {}
     # Names without entries here must be kept: a process without e.g. fracture cells
     # still takes part in the reductions for the fracture unknowns.
@@ -112,45 +154,6 @@ def _norms_by_name(
         if comm.sum(dofs.size) > 0:
             norms[name] = _normalized_euclidean_norm(values[dofs[owned[dofs]]], comm)
     return norms
-
-
-class _TagSelection:
-    """Mixin for metrics that look at the variables or equations given by tags.
-
-    The selection is computed from the vector context and remembered while the same
-    context is used.
-
-    """
-
-    _selection: tuple[VectorContext, pp.ad.Indexer] | None = None
-
-    def _select(
-        self, context: VectorContext, tags: Sequence[pp.solvers.OperatorTag] | None
-    ) -> pp.ad.Indexer:
-        """Get the entries of the vector that the metric looks at.
-
-        Parameters:
-            context: Describes the vector.
-            tags: Tags defining a subset of variables or equations. If None, all of
-                them are selected.
-
-        Returns:
-            ``context.indexer`` if ``tags`` is None. Otherwise an indexer of the
-            selected variables or equations, with their indices in the vector given
-            by ``context``. Its :attr:`~porepy.numerics.ad.indexers.Indexer.size` is
-            the number of selected entries, not the size of that vector.
-
-        """
-        if tags is None:
-            return context.indexer
-        if self._selection is None or self._selection[0] is not context:
-            indices = context.indexer.indices
-            selected, _ = context.indexer.filter_by_tags(tags=tags, model=context.model)
-            selection = pp.ad.Indexer(
-                {item: indices[item] for item in selected if item in indices}
-            )
-            self._selection = (context, selection)
-        return self._selection[1]
 
 
 class EuclideanMetric(Metric):
@@ -172,12 +175,10 @@ class EuclideanMetric(Metric):
             Dictionary with the key ``"norm"`` and the norm as value.
 
         """
-        comm = context.comm
-        owned = comm.owned_dofs(context.indexer)
-        return {"norm": _normalized_euclidean_norm(values[owned], comm)}
+        return {"norm": _normalized_euclidean_norm(values[context.owned], context.comm)}
 
 
-class VariableBasedEuclideanMetric(_TagSelection, Metric):
+class VariableBasedEuclideanMetric(Metric):
     """Plain Euclidean norm for variables, computed per variable block.
 
     Parameters:
@@ -208,11 +209,11 @@ class VariableBasedEuclideanMetric(_TagSelection, Metric):
             ``values``.
 
         """
-        selection = self._select(context, self.variable_tags)
+        selection = context.select(self.variable_tags)
         return _norms_by_name(context, values, selection)
 
 
-class EquationBasedEuclideanMetric(_TagSelection, Metric):
+class EquationBasedEuclideanMetric(Metric):
     """Plain Euclidean norm for equations, computed per equation block.
 
     Parameters:
@@ -243,7 +244,7 @@ class EquationBasedEuclideanMetric(_TagSelection, Metric):
             ``values``.
 
         """
-        selection = self._select(context, self.equation_tags)
+        selection = context.select(self.equation_tags)
         return _norms_by_name(context, values, selection)
 
 
@@ -285,7 +286,7 @@ def _lebesgue2_norm(
     return float(np.sqrt(comm.sum(integrals)))
 
 
-class VariableBasedLebesgueMetric(_TagSelection, Metric):
+class VariableBasedLebesgueMetric(Metric):
     """Lebesgue L2 norm for variables, computed per variable block.
 
     Parameters:
@@ -316,7 +317,7 @@ class VariableBasedLebesgueMetric(_TagSelection, Metric):
             part of ``values``.
 
         """
-        selected = self._select(context, self.variable_tags).indices
+        selected = context.select(self.variable_tags).indices
 
         # Sanity check: Ensure that variables are defined on cells.
         for variable in selected:
@@ -348,7 +349,7 @@ class VariableBasedLebesgueMetric(_TagSelection, Metric):
         return norms
 
 
-class EquationBasedLebesgueMetric(_TagSelection, Metric):
+class EquationBasedLebesgueMetric(Metric):
     """Lebesgue L2 norm for equations, computed per equation block.
 
     NOTE: Assumes equations are intensive quantities and defined only on cells.
@@ -384,7 +385,7 @@ class EquationBasedLebesgueMetric(_TagSelection, Metric):
         equation_system = context.model.equation_system
         norms: dict[str, float] = {}
         for name, grids_dofs in (
-            self._select(context, self.equation_tags).group_by_name().items()
+            context.select(self.equation_tags).group_by_name().items()
         ):
             indices = np.concatenate(list(grids_dofs.values()))
             domains = cast(pp.GridLikeSequence, list(grids_dofs.keys()))
