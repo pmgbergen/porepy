@@ -819,7 +819,10 @@ class MortarProjections:
                 sd, _ = self._mdg.interface_to_subdomain_pair(intf)
             else:
                 _, sd = self._mdg.interface_to_subdomain_pair(intf)
-            if sd in self._subdomains:
+            # An interface without cells (possible on partitioned grids) contributes
+            # an empty block. Skip the product with the global-sized projection, which
+            # is costly if there are many such interfaces.
+            if intf.num_cells > 0 and sd in self._subdomains:
                 # Construct the local projection matrix. Use getattr to obtain and call
                 # the correct projection method in the MortarGrid class.
                 if to_mortar:
