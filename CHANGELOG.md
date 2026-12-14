@@ -75,6 +75,7 @@ PR 1748: Refactor time-step control with interval-based scheduling and extensibl
     constraints, including nonlinear-iteration and Courant-number constraints.
 
 ### Breaking changes
+PR 1861: MAINT: Adds threadpoolctl to dependencies.
 PR 1852: MAINT: Apply lithostatic stress at initial time. Breaks code using
     LithostaticBoundaryStressValues and relying on compaction from an unstressed state.
 PR 1828: The class AdArray, used in forward-mode Ad, has been renamed SparseJacAdArray. Any
