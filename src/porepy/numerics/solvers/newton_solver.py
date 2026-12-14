@@ -411,7 +411,15 @@ class NewtonSolver(NonlinearSolverBase):
         # Model-dependent setup of a linear solver is done once.
         if not self._linear_solver_initialized:
             if model.mdg.comm.size > 1:
-                self._setup_parallel(model)
+                # A serial linear solver would run without complaint, but every
+                # process would solve its own local system, which is wrong.
+                for solver in (self, self.linear_solver):
+                    if not getattr(solver, "supports_distributed", False):
+                        raise RuntimeError(
+                            f"{type(solver).__name__} does not support parallel runs."
+                            " For the linear solver, use "
+                            "pp_solvers.parallel.MPIIterativeLinearSolver."
+                        )
             self.linear_solver.initialize_with_model(model)
             _deprecation_warning_assemble_linear_system(model)
             self._linear_solver_initialized = True
@@ -448,25 +456,6 @@ class NewtonSolver(NonlinearSolverBase):
         self.after_nonlinear_loop()
 
         return solver_status
-
-    def _setup_parallel(self, model: pp.PorePyModel) -> None:
-        """Check that the solvers can run in parallel.
-
-        Parameters:
-            model: A model on a partitioned grid.
-
-        Raises:
-            RuntimeError: If the nonlinear or linear solver is serial only. A serial
-                linear solver would run without complaint, but every process would
-                solve its own local system, which is wrong.
-
-        """
-        for solver in (self, self.linear_solver):
-            if not getattr(solver, "supports_distributed", False):
-                raise RuntimeError(
-                    f"{type(solver).__name__} does not support parallel runs. For the "
-                    "linear solver, use pp_solvers.parallel.MPIIterativeLinearSolver."
-                )
 
     def get_vector_contexts(
         self, model: pp.PorePyModel
