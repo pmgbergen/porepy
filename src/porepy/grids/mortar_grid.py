@@ -70,6 +70,11 @@ class MortarGrid:
         tol: ``default=1e-6``
 
             Tolerance used in geometric computations.
+        id: ``default=None``
+
+            Identifier of the grid. By default, the next value of the class counter is
+            used. A given id must be unique among the interfaces of the
+            mixed-dimensional grid; this is not checked.
 
     Raises:
         ValueError: If ``dim==3`` , The mortar grid can not be three-dimensional.
@@ -83,11 +88,11 @@ class MortarGrid:
     _counter = count(0)
     """Counter of instantiated mortar grids. See :meth:`__new__` and :meth:`id`."""
 
-    def __new__(cls, *args, **kwargs):
-        """Make object and set ID by forwarding :attr:`_counter`."""
+    def __new__(cls, *args, id: Optional[int] = None, **kwargs):
+        """Make object and set ID, either as given or by forwarding :attr:`_counter`."""
 
         obj = object.__new__(cls)
-        obj.__id = next(cls._counter)
+        obj.__id = next(cls._counter) if id is None else id
         return obj
 
     def __init__(
@@ -99,6 +104,7 @@ class MortarGrid:
         name: Union[str, list[str]] = "",
         face_duplicate_ind: Optional[np.ndarray] = None,
         tol: float = 1e-6,
+        id: Optional[int] = None,
     ) -> None:
         if dim == 3:
             raise ValueError("A mortar grid cannot be 3d")
