@@ -14,12 +14,11 @@ from porepy.applications.discretizations.flux_discretization import FluxDiscreti
 from porepy.applications.test_utils import well_models
 from porepy.examples.geothermal_reservoir import (
     GeothermalReservoirWellBCs,
-    NeumannWellBCsFirstTimeInterval,
+    NeumannWellBCsBeforeInjection,
     WellBoundaryConditions,
     set_model_params,
     set_solver_params,
 )
-from porepy.numerics.solvers import line_search
 
 
 class FastMeshingMixin:
@@ -37,7 +36,7 @@ class GeothermalModelNeumann(
     FastMeshingMixin,
     well_models.OneVerticalWell,
     porepy.applications.md_grids.model_geometries.CubeDomainOrthogonalFractures,
-    NeumannWellBCsFirstTimeInterval,
+    NeumannWellBCsBeforeInjection,
     pp.Poromechanics,
 ):
     pass
@@ -45,7 +44,7 @@ class GeothermalModelNeumann(
 
 @pytest.fixture
 def neuBC_model():
-    model = GeothermalModelNeumann()
+    model = GeothermalModelNeumann({"injection_start_time": 0.5})
     model.prepare_simulation()
     return model
 
@@ -59,17 +58,25 @@ def well_subdomains(neuBC_model):
     return wells
 
 
-def test_NeumannWellBCs_in_FirstTimeInterval(
-    neuBC_model: pp.PorePyModel, well_subdomains
-):
+def test_NeumannWellBCs_before_injection(neuBC_model: pp.PorePyModel, well_subdomains):
     """
-    Test that well grids have Neumann BCs during the first time interval.
+    Test that well grids have Neumann BCs up to and including the injection start
+    time, and Dirichlet BCs at the top after it.
     """
     model = neuBC_model
-    model.time_manager.time = model.time_manager.time_init
+    for t in [model.time_manager.time_init, 0.5]:
+        model.time_manager.time = t
+        for sd in well_subdomains:
+            bc = model.bc_type_darcy_flux(sd)
+            assert not np.any(bc.is_dir)
+
+    model.time_manager.time = 0.75
     for sd in well_subdomains:
+        sides = model.domain_boundary_sides(sd)
+        top = sides.top if model.nd == 3 else sides.north
+        assert np.any(top)
         bc = model.bc_type_darcy_flux(sd)
-        assert not np.any(bc.is_dir)
+        assert np.all(bc.is_dir[top])
 
 
 class OneVerticalInjectionWell(well_models.OneVerticalWell):
@@ -171,31 +178,40 @@ def test_geothermal_reservoir():
     # time steps of the initialization phase. Hence dt_init, INITIALIZATION_LENGTH and
     # the TimeManager should be set up such that the system is in equilibrium no later
     # than the penultimate time step. This is verified below.
-    dt_init = 20 * pp.YEAR
-    # The initialization phase is run for INITIALIZATION_LENGTH * dt_init. A value of
-    # 3.1 * dt_init has been found sufficient for the system to reach a near-equilibrium
-    # state in this test setup while keeping the overall runtime reasonable.
-    INITIALIZATION_LENGTH = 3.1
+    # The initialization phase is run for INITIALIZATION_LENGTH, with a checkpoint
+    # before the end.
+    INITIALIZATION_LENGTH = 50 * pp.YEAR
+    dt_init = INITIALIZATION_LENGTH - pp.DAY
     schedule = np.array(
         [
             0,  # Initialization, wells are off.
-            dt_init * INITIALIZATION_LENGTH,  # Initialization done, wells are pumping.
-            dt_init * INITIALIZATION_LENGTH + 100 * pp.SECOND,  # Simulation ends.
+            dt_init,  # Checkpoint at the end of initialization.
+            INITIALIZATION_LENGTH,  # Initialization done, wells start pumping.
+            INITIALIZATION_LENGTH + 100 * pp.SECOND,  # Simulation ends.
         ]
     )
 
     # Injection pressure schedule, its size == schedule.size
-    injection_pressures = [1e5, 1e5, 5e5]  # [Pa]
+    injection_pressures = [1e5, 1e5, 1e5, 5e5]  # [Pa]
+    constraint = pp.time_stepper.TargetNonlinearIterations(
+        iter_min=6, iter_max=10, decrease_factor=0.5, increase_factor=1.8
+    )
+    dt_starts = [dt_init, pp.YEAR, 100 * pp.SECOND]
+    intervals = []
+    for i in range(schedule.size - 1):
+        intervals.append(
+            pp.time_stepper.TimeInterval.create(
+                t_start=schedule[i],
+                dt_start=dt_starts[i],
+                constraints=[constraint],
+                dt_min=pp.SECOND if i == 2 else pp.DAY,
+                dt_max=dt_init,
+            )
+        )
 
     time_manager = pp.TimeManager(
-        schedule=schedule,
-        dt_init=dt_init,
-        constant_dt=False,
-        dt_min_max=(10 * pp.SECOND, dt_init),
-        iter_optimal_range=(6, 10),  # Allow more iterations than default.
-        iter_relax_factors=(0.5, 1.8),  # More aggressive relaxation
+        schedule=pp.time_stepper.Schedule(intervals=intervals, t_end=schedule[-1])
     )
-
     length_scale = model_params["length_scale"]
     fracture_size = model_params["fracture_size"]
 
@@ -206,6 +222,7 @@ def test_geothermal_reservoir():
             "fourier_flux_discretization": "tpfa",
             # Set time manager.
             "time_manager": time_manager,
+            "injection_start_time": INITIALIZATION_LENGTH,
             # Set physical parameters.
             "injection_well_temperatures": 250.00,
             "injection_well_pressures": injection_pressures,
@@ -242,7 +259,7 @@ def test_geothermal_reservoir():
             mdg: pp.MixedDimensionalGrid = self.mdg
             matrix = mdg.subdomains(dim=self.nd)
             t = self.time_manager.time
-            if t <= self.time_manager.schedule.get_array()[1]:
+            if t <= self.injection_start_time():
                 pressure_data_initialization.append(
                     self.equation_system.evaluate(self.pressure(matrix))
                 )
@@ -343,14 +360,14 @@ def test_geothermal_reservoir():
 
     model = ModelForTest(model_params)
     # Use a less strict convergence criterion to speed up the test.
-    solver_params = set_solver_params()
+    solver_params, nl_solver_class = set_solver_params()
     solver_params["nl_convergence_inc_atol"] = 1e-5
-
-    pp.run_time_dependent_model(model, solver_params)
+    nl_solver = nl_solver_class(solver_params)
+    pp.ModelRunner(model, params=solver_params, nonlinear_solver=nl_solver).run()
 
     # MARK: Tests
 
-    # Test 1: Verify that the initialization stage (from schedule[0] to schedule[1])
+    # Test 1: Verify that the initialization stage (from schedule[0] to schedule[2])
     # reached the steady state. We check that the last two states during the
     # initialization are close.
     assert len(pressure_data_initialization) >= 2
@@ -382,11 +399,11 @@ def test_geothermal_reservoir():
     # noise.
     flux_tolerance = 2e-14
     assert (
-        pressure_data_injection_well[1].mean() > pressure_data_injection_well[0].mean()
+        pressure_data_injection_well[2].mean() > pressure_data_injection_well[1].mean()
     )
     assert (
-        temperature_data_injection_well[1].mean()
-        < temperature_data_injection_well[0].mean()
+        temperature_data_injection_well[2].mean()
+        < temperature_data_injection_well[1].mean()
     )
     assert np.all(darcy_flux_data_injection_well[-1] < flux_tolerance)
     # To avoid masking the test above using a too large tolerance, we verify that the
@@ -397,8 +414,8 @@ def test_geothermal_reservoir():
     # from the reservoir. Production fluxes should be positive (up the well). Pressure
     # can increase or decrease and is not tested.
     assert (
-        temperature_data_production_well[1].mean()
-        > temperature_data_production_well[0].mean()
+        temperature_data_production_well[2].mean()
+        > temperature_data_production_well[1].mean()
     )
     assert np.all(darcy_flux_data_production_well[-1] > -flux_tolerance)
     # To avoid masking the test above using a too large tolerance, we verify that the
@@ -407,6 +424,6 @@ def test_geothermal_reservoir():
 
     # Test 2.3: The same for the injection fracture.
     assert (
-        pressure_data_injection_fracture[1].mean()
-        > pressure_data_injection_fracture[0].mean()
+        pressure_data_injection_fracture[2].mean()
+        > pressure_data_injection_fracture[1].mean()
     )
