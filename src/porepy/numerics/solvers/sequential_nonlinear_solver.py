@@ -216,6 +216,19 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
             full_residual = model.equation_system.assemble(
                 evaluate_jacobian=False, equations=self.get_active_equations(model)
             )
+            equation_system = model.equation_system
+            variables = pp.VectorContext(
+                model,
+                equation_system.variable_indexer.construct_restricted_indexer(
+                    self.get_active_variables(model)
+                ),
+            )
+            equations = pp.VectorContext(
+                model,
+                equation_system.equation_indexer.construct_restricted_indexer(
+                    self.get_active_equations(model)
+                ),
+            )
             convergence_status, divergence_status, convergence_info = check_convergence(
                 convergence_criteria=self.convergence_criteria,
                 divergence_criteria=self.divergence_criteria,
@@ -223,6 +236,8 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
                 solution=new_iterate,
                 residual=full_residual,
                 iteration_index=iteration_index + 1,
+                variables=variables,
+                equations=equations,
             )
             # Iteration index is off by one, because MaxIterationsCriterion explicitly
             # starts count from 1, see its docstring.

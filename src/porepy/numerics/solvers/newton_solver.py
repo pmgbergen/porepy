@@ -130,6 +130,8 @@ class NewtonSolver(NonlinearSolverBase):
         self.linear_solver: LinearSolverBase = linear_solver
         """Linear solver object to solve the Jacobian linear systems."""
         self._linear_solver_initialized = False
+        self._vector_contexts: tuple[pp.VectorContext, pp.VectorContext] | None = None
+        """Cache of :meth:`get_vector_contexts`."""
         """Whether model-dependent linear solver state has been initialized.
         Initialization is done once at :meth:`solve`. It is now assumed that this class
         must be used with the same model, and should not be reused for a different
@@ -448,7 +450,7 @@ class NewtonSolver(NonlinearSolverBase):
         return solver_status
 
     def _setup_parallel(self, model: pp.PorePyModel) -> None:
-        """Check that the solvers can run in parallel and prepare the criteria.
+        """Check that the solvers can run in parallel.
 
         Parameters:
             model: A model on a partitioned grid.
@@ -465,15 +467,37 @@ class NewtonSolver(NonlinearSolverBase):
                     f"{type(solver).__name__} does not support parallel runs. For the "
                     "linear solver, use pp_solvers.parallel.MPIIterativeLinearSolver."
                 )
-        equation_system = model.equation_system
-        variables = equation_system.variable_indexer.construct_restricted_indexer(
-            self.get_active_variables(model)
-        )
-        equations = equation_system.equation_indexer.construct_restricted_indexer(
-            self.get_active_equations(model)
-        )
-        for criteria in (self.convergence_criteria, self.divergence_criteria):
-            criteria.setup(model.mdg.comm, variables, equations)
+
+    def get_vector_contexts(
+        self, model: pp.PorePyModel
+    ) -> tuple[pp.VectorContext, pp.VectorContext]:
+        """Describe the vectors that the convergence criteria are applied to.
+
+        Parameters:
+            model: The model instance specifying the problem to be solved.
+
+        Returns:
+            The context of increments and solutions (the active variables), and the
+            context of residuals (the active equations). Built once per nonlinear loop.
+
+        """
+        if self._vector_contexts is None:
+            equation_system = model.equation_system
+            self._vector_contexts = (
+                pp.VectorContext(
+                    model,
+                    equation_system.variable_indexer.construct_restricted_indexer(
+                        self.get_active_variables(model)
+                    ),
+                ),
+                pp.VectorContext(
+                    model,
+                    equation_system.equation_indexer.construct_restricted_indexer(
+                        self.get_active_equations(model)
+                    ),
+                ),
+            )
+        return self._vector_contexts
 
     def before_nonlinear_loop(self, model: pp.PorePyModel) -> None:
         """Prepare for the nonlinear loop.
@@ -487,6 +511,7 @@ class NewtonSolver(NonlinearSolverBase):
 
         # Prepare solver for nonlinear loop.
         self.iteration_index = 0
+        self._vector_contexts = None
         self.convergence_criteria.reset()
 
         # Reset solver progressbar.
@@ -648,6 +673,8 @@ class NewtonSolver(NonlinearSolverBase):
                 evaluate_jacobian=False, equations=self.get_active_equations(model)
             ),
             iteration_index=self.iteration_index,
+            variables=self.get_vector_contexts(model)[0],
+            equations=self.get_vector_contexts(model)[1],
         )
 
         # Logging and progress bar update.
@@ -689,12 +716,17 @@ class NewtonSolver(NonlinearSolverBase):
         residual = model.equation_system.assemble(evaluate_jacobian=False)
         iterate = model.equation_system.get_variable_values(iterate_index=0)
 
+        variables = pp.VectorContext(model, model.equation_system.variable_indexer)
+        equations = pp.VectorContext(model, model.equation_system.equation_indexer)
+
         # Check convergence status based on current iteration.
         convergence_status, convergence_info = self.convergence_criteria.check(
             increment=nonlinear_increment,
             reference_increment=iterate,
             residual=residual,
             reference_residual=residual,
+            variables=variables,
+            equations=equations,
         )
 
         # Check divergence status based on current iteration.
@@ -704,6 +736,8 @@ class NewtonSolver(NonlinearSolverBase):
             residual=residual,
             reference_residual=residual,
             num_iterations=self.iteration_index,
+            variables=variables,
+            equations=equations,
         )
 
         return convergence_status, divergence_status, convergence_info

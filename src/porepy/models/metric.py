@@ -7,6 +7,7 @@ From plain Euclidean norms to model-specific L2 norms of states and equations.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from functools import partial
 from typing import Optional, Sequence, cast
 
@@ -18,6 +19,30 @@ from porepy.numerics.ad.operator_space import OperatorSpace
 from porepy.numerics.ad.operators import DenseArray
 
 
+@dataclass(frozen=True)
+class VectorContext:
+    """What a metric or a convergence criterion needs to know about a vector.
+
+    Metrics and criteria can be created before there is a model, so the model and the
+    layout of the vector are given when they are applied.
+
+    Parameters:
+        model: The PorePy model. Its :attr:`~porepy.models.abstract_equations.mdg`
+            gives the communicator, and some metrics need it to integrate.
+        indexer: Describes the vector: the variable indexer for increments and
+            solutions, the equation indexer for residuals.
+
+    """
+
+    model: pp.PorePyModel
+    indexer: pp.ad.Indexer
+
+    @property
+    def comm(self) -> pp.Communicator:
+        """The communicator of the model's grid."""
+        return self.model.mdg.comm
+
+
 class Metric(ABC):
     """Abstract base class for metrics used in convergence checks.
 
@@ -27,33 +52,19 @@ class Metric(ABC):
     """
 
     @abstractmethod
-    def __call__(self, values: np.ndarray) -> dict[str, float]:
+    def __call__(self, values: np.ndarray, context: VectorContext) -> dict[str, float]:
         """Compute the norms of an array.
 
         Parameters:
             values: Array to compute the norms of.
+            context: Describes ``values``. The norms are those of the whole array,
+                also if it is distributed (collective).
 
         Returns:
             Dictionary mapping a name (e.g., of a variable or equation) to its norm.
 
         """
         pass
-
-    def setup(self, comm: pp.Communicator, indexer: pp.ad.Indexer) -> Metric:
-        """Prepare the metric for vectors of a partitioned (parallel) model.
-
-        Called by the nonlinear solver if there is more than one process. Metrics that
-        take the model get the communicator from it and need nothing here.
-
-        Parameters:
-            comm: The communicator of the model's grid.
-            indexer: Describes the vectors the metric will be applied to.
-
-        Returns:
-            The metric to use for such vectors.
-
-        """
-        return self
 
 
 def _normalized_euclidean_norm(values: np.ndarray, comm: pp.Communicator) -> float:
@@ -76,31 +87,26 @@ def _normalized_euclidean_norm(values: np.ndarray, comm: pp.Communicator) -> flo
 
 
 def _norms_by_name(
-    comm: pp.Communicator, indexer: pp.ad.Indexer, values: np.ndarray
+    context: VectorContext, values: np.ndarray, indices: dict
 ) -> dict[str, float]:
     """Normalized Euclidean norm of each variable or equation block.
 
     Parameters:
-        comm: The communicator of the grid.
-        indexer: Describes ``values``.
+        context: Describes ``values``.
         values: A vector of variables or equations.
+        indices: The variables or equations to compute the norms for, mapped to their
+            indices in ``values``, see :func:`_select`.
 
     Returns:
         Dictionary mapping each name to the norm of its block.
 
     """
-    if comm.size == 1:
-        return {
-            name: _normalized_euclidean_norm(
-                values[np.concatenate(list(domains.values()))], comm
-            )
-            for name, domains in indexer.group_by_name().items()
-        }
-    owned = comm.owned_dofs(indexer)
+    comm = context.comm
+    owned = comm.owned_dofs(context.indexer)
     # Not group_by_name(): it drops names without DOFs, and a process without e.g.
     # fracture cells must still take part in the reductions for the fracture unknowns.
     blocks: dict[str, list[np.ndarray]] = {}
-    for item, dofs in indexer.indices.items():
+    for item, dofs in indices.items():
         blocks.setdefault(item.name, []).append(dofs)
     norms = {}
     for name, dofs_list in blocks.items():
@@ -110,30 +116,43 @@ def _norms_by_name(
     return norms
 
 
-def _initialize_indexer[T: (pp.ad.EquationOnDomain, pp.ad.Variable)](
-    model: pp.PorePyModel,
-    global_indexer: pp.ad.Indexer[T],
-    tags: Sequence[pp.solvers.OperatorTag[T]] | None,
-) -> pp.ad.Indexer[T]:
-    """Get the indexer to be used by a metric, restricted to ``tags`` if given.
+def _select[T: (pp.ad.EquationOnDomain, pp.ad.Variable)](
+    context: VectorContext, tags: Sequence[pp.solvers.OperatorTag[T]] | None
+) -> dict[T, np.ndarray]:
+    """Get the entries of the vector that a metric looks at.
 
     Parameters:
-        model: The PorePy model, passed on when restricting the indexer.
-        global_indexer: Indexer over all variables or equations of the model.
-        tags: Tags defining a subset of variables or equations. If None, no
-            restriction is made.
+        context: Describes the vector.
+        tags: Tags defining a subset of variables or equations. If None, all of them
+            are selected.
 
     Returns:
-        ``global_indexer`` if ``tags`` is None, otherwise an indexer restricted to the
-        entries identified by ``tags``.
+        Mapping from each selected variable or equation to its indices in the vector.
 
     """
-    if tags is not None:
-        # Restrict to a subset of variables or equations.
-        return global_indexer.construct_restricted_indexer_from_tags(
-            tags=tags, model=model
-        )
-    return global_indexer
+    indices = context.indexer.indices
+    if tags is None:
+        return indices  # type: ignore[return-value]
+    selected, _ = context.indexer.filter_by_tags(tags=tags, model=context.model)
+    return {item: indices[item] for item in selected if item in indices}  # type: ignore[index]
+
+
+def _group_by_name(indices: dict) -> dict[str, dict[pp.GridLike, np.ndarray]]:
+    """Group indices by the names of their operators. Domains without indices are left
+    out.
+
+    Parameters:
+        indices: Mapping from variables or equations to their indices.
+
+    Returns:
+        Nested mapping from name to domain to indices.
+
+    """
+    result: dict[str, dict[pp.GridLike, np.ndarray]] = {}
+    for operator, dofs in indices.items():
+        if len(dofs) > 0:
+            result.setdefault(operator.name, {})[operator.domain] = dofs
+    return result
 
 
 class EuclideanMetric(Metric):
@@ -144,49 +163,26 @@ class EuclideanMetric(Metric):
 
     """
 
-    _comm: pp.Communicator = pp.Communicator()
-    """Serial unless set by :meth:`setup` for a parallel model."""
-    _owned: np.ndarray | None = None
-    """Owned entries of the vectors, set together with :attr:`_comm`."""
-
-    def setup(self, comm: pp.Communicator, indexer: pp.ad.Indexer) -> Metric:
-        """A copy of the metric that only counts owned entries, and reduces.
-
-        A copy, because one instance is typically given for both increments and
-        residuals, whose entries are ordered differently.
-
-        Parameters:
-            comm: The communicator of the model's grid.
-            indexer: Describes the vectors the metric will be applied to.
-
-        Returns:
-            The new metric.
-
-        """
-        bound = type(self)()
-        bound._comm, bound._owned = comm, comm.owned_dofs(indexer)
-        return bound
-
-    def __call__(self, values: np.ndarray) -> dict[str, float]:
+    def __call__(self, values: np.ndarray, context: VectorContext) -> dict[str, float]:
         """Compute the Euclidean norm of an array.
 
         Parameters:
             values: Array to compute the norm of.
+            context: Describes ``values``.
 
         Returns:
             Dictionary with the key ``"norm"`` and the norm as value.
 
         """
-        if self._owned is not None:
-            values = values[self._owned]
-        return {"norm": _normalized_euclidean_norm(values, self._comm)}
+        comm = context.comm
+        owned = comm.owned_dofs(context.indexer)
+        return {"norm": _normalized_euclidean_norm(values[owned], comm)}
 
 
 class VariableBasedEuclideanMetric(Metric):
     """Plain Euclidean norm for variables, computed per variable block.
 
     Parameters:
-        model: The model used to compute the metric.
         variable_tags: Define a subset of variables to evaluate the metric on. If
             None (default), uses all variables.
 
@@ -194,49 +190,34 @@ class VariableBasedEuclideanMetric(Metric):
 
     def __init__(
         self,
-        model: pp.PorePyModel,
         variable_tags: Optional[list[pp.solvers.VariableTag]] = None,
     ) -> None:
-        self.model = model
-        """The PorePy model to access variable DoFs."""
         self.variable_tags = variable_tags
         """Define a subset of variables to evaluate the metric on. If None (default),
         uses all variables.
 
         """
-        self.variable_indexer: pp.ad.VariableIndexer | None = None
-        """Indexer for a subset of variables provided by :attr:`variable_tags`.
-        Initialized the first time the metric is called.
 
-        """
-
-    def __call__(self, values: np.ndarray) -> dict[str, float]:
+    def __call__(self, values: np.ndarray, context: VectorContext) -> dict[str, float]:
         """Compute the Euclidean norm of each separate variable.
 
         Parameters:
             values: Algebraic representation of a mixed-dimensional variable.
+            context: Describes ``values``.
 
         Returns:
             Dictionary mapping each variable name to the norm of its block of
             ``values``.
 
         """
-        # Lazy initialization of variable indexer.
-        if self.variable_indexer is None:
-            self.variable_indexer = _initialize_indexer(
-                model=self.model,
-                global_indexer=self.model.equation_system.variable_indexer,
-                tags=self.variable_tags,
-            )
-
-        return _norms_by_name(self.model.mdg.comm, self.variable_indexer, values)
+        indices = _select(context, self.variable_tags)
+        return _norms_by_name(context, values, indices)
 
 
 class EquationBasedEuclideanMetric(Metric):
     """Plain Euclidean norm for equations, computed per equation block.
 
     Parameters:
-        model: The model used to compute the metric.
         equation_tags: Define a subset of equations to evaluate the metric on. If
             None (default), uses all equations.
 
@@ -244,42 +225,28 @@ class EquationBasedEuclideanMetric(Metric):
 
     def __init__(
         self,
-        model: pp.PorePyModel,
         equation_tags: Optional[list[pp.solvers.EquationTag]] = None,
     ) -> None:
-        self.model = model
-        """The PorePy model to access equation DoFs."""
         self.equation_tags = equation_tags
         """Define a subset of equations to evaluate the metric on. If None (default),
         uses all equations.
 
         """
-        self.equation_indexer: pp.ad.EquationIndexer | None = None
-        """Indexer for a subset of equations provided by :attr:`equation_tags`.
-        Initialized the first time the metric is called.
 
-        """
-
-    def __call__(self, values: np.ndarray) -> dict[str, float]:
+    def __call__(self, values: np.ndarray, context: VectorContext) -> dict[str, float]:
         """Compute the Euclidean norm of each separate equation.
 
         Parameters:
             values: Algebraic representation of a mixed-dimensional equation.
+            context: Describes ``values``.
 
         Returns:
             Dictionary mapping each equation name to the norm of its block of
             ``values``.
 
         """
-        # Lazy initialization of equation indexer.
-        if self.equation_indexer is None:
-            self.equation_indexer = _initialize_indexer(
-                model=self.model,
-                global_indexer=self.model.equation_system.equation_indexer,
-                tags=self.equation_tags,
-            )
-
-        return _norms_by_name(self.model.mdg.comm, self.equation_indexer, values)
+        indices = _select(context, self.equation_tags)
+        return _norms_by_name(context, values, indices)
 
 
 def _lebesgue2_norm(
@@ -314,9 +281,9 @@ def _lebesgue2_norm(
         ),
     )
     comm = model.mdg.comm
-    if comm.size > 1:  # Count each cell once, on its owner.
-        owned = [comm.owned_cells(cast(pp.Grid, grid)) for grid in grids]
-        integrals = integrals[np.concatenate(owned)]
+    # Count each cell once, on its owner.
+    owned = [comm.owned_cells(cast(pp.Grid, grid)) for grid in grids]
+    integrals = integrals[np.concatenate(owned)]
     return float(np.sqrt(comm.sum(integrals)))
 
 
@@ -324,7 +291,6 @@ class VariableBasedLebesgueMetric(Metric):
     """Lebesgue L2 norm for variables, computed per variable block.
 
     Parameters:
-        model: The model used to compute the metric.
         variable_tags: Define a subset of variables to evaluate the metric on. If
             None (default), uses all variables.
 
@@ -332,44 +298,30 @@ class VariableBasedLebesgueMetric(Metric):
 
     def __init__(
         self,
-        model: pp.PorePyModel,
         variable_tags: Optional[list[pp.solvers.VariableTag]] = None,
     ) -> None:
-        self.model = model
-        """The PorePy model to access variable DoFs."""
         self.variable_tags = variable_tags
         """Define a subset of variables to evaluate the metric on. If None (default),
         uses all variables.
 
         """
-        self.variable_indexer: pp.ad.VariableIndexer | None = None
-        """Indexer for a subset of variables provided by :attr:`variable_tags`.
-        Initialized the first time the metric is called.
 
-        """
-
-    def __call__(self, values: np.ndarray) -> dict[str, float]:
+    def __call__(self, values: np.ndarray, context: VectorContext) -> dict[str, float]:
         """Compute the Lebesgue L2 norm of each separate variable.
 
         Parameters:
             values: Algebraic representation of a mixed-dimensional variable.
+            context: Describes ``values``.
 
         Returns:
             Dictionary mapping each variable name to the norm of the corresponding
             part of ``values``.
 
         """
-        # Lazy initialization of variable indexer.
-        if self.variable_indexer is None:
-            self.variable_indexer = _initialize_indexer(
-                model=self.model,
-                global_indexer=self.model.equation_system.variable_indexer,
-                tags=self.variable_tags,
-            )
-        variable_indexer = self.variable_indexer
+        selected = _select(context, self.variable_tags)
 
         # Sanity check: Ensure that variables are defined on cells.
-        for variable in variable_indexer.indices:
+        for variable in selected:
             dof_info = variable.source.dof_info
 
             if dof_info.faces != 0 or dof_info.nodes != 0:
@@ -378,9 +330,9 @@ class VariableBasedLebesgueMetric(Metric):
                     """variables defined on cells."""
                 )
 
-        norms = {v.name: 0.0 for v in variable_indexer.indices}
+        norms = {v.name: 0.0 for v in selected}
 
-        for variable, indices in variable_indexer.indices.items():
+        for variable, indices in selected.items():
             dim = variable.source.dof_info.cells
             space = OperatorSpace.from_domains(
                 [variable.domain], {GridEntity.cells: dim}
@@ -390,7 +342,7 @@ class VariableBasedLebesgueMetric(Metric):
             )
             domains: pp.GridLikeSequence = [variable.domain]  # type: ignore[assignment]
             norms[variable.name] += (
-                _lebesgue2_norm(self.model, variable_values, dim, domains) ** 2
+                _lebesgue2_norm(context.model, variable_values, dim, domains) ** 2
             )
         for name in norms:
             norms[name] = np.sqrt(norms[name])
@@ -404,7 +356,6 @@ class EquationBasedLebesgueMetric(Metric):
     NOTE: Assumes equations are intensive quantities and defined only on cells.
 
     Parameters:
-        model: The model used to compute the metric.
         equation_tags: Define a subset of equations to evaluate the metric on. If
             None (default), uses all equations.
 
@@ -412,44 +363,31 @@ class EquationBasedLebesgueMetric(Metric):
 
     def __init__(
         self,
-        model: pp.PorePyModel,
         equation_tags: Optional[list[pp.solvers.EquationTag]] = None,
     ) -> None:
-        self.model = model
-        """The PorePy model to access equation DoFs."""
         self.equation_tags = equation_tags
         """Define a subset of equations to evaluate the metric on. If None (default),
         uses all equations.
 
         """
-        self.equation_indexer: pp.ad.EquationIndexer | None = None
-        """Indexer for a subset of equations provided by :attr:`equation_tags`.
-        Initialized the first time the metric is called.
 
-        """
-
-    def __call__(self, values: np.ndarray) -> dict[str, float]:
+    def __call__(self, values: np.ndarray, context: VectorContext) -> dict[str, float]:
         """Compute the Lebesgue L2 norm of each separate equation.
 
         Parameters:
             values: Algebraic representation of a mixed-dimensional equation.
+            context: Describes ``values``.
 
         Returns:
             Dictionary mapping each equation name to the norm of the corresponding
             part of ``values``.
 
         """
-        # Lazy initialization of equation indexer.
-        if self.equation_indexer is None:
-            self.equation_indexer = _initialize_indexer(
-                model=self.model,
-                global_indexer=self.model.equation_system.equation_indexer,
-                tags=self.equation_tags,
-            )
-
-        equation_system = self.model.equation_system
+        equation_system = context.model.equation_system
         norms: dict[str, float] = {}
-        for name, grids_dofs in self.equation_indexer.group_by_name().items():
+        for name, grids_dofs in _group_by_name(
+            _select(context, self.equation_tags)
+        ).items():
             indices = np.concatenate(list(grids_dofs.values()))
             domains = cast(pp.GridLikeSequence, list(grids_dofs.keys()))
             equation_dim = equation_system.equations[name].target.dof_info.cells
@@ -462,7 +400,7 @@ class EquationBasedLebesgueMetric(Metric):
                 target=space,
             )
             norms[name] = _lebesgue2_norm(
-                self.model, intensive_equation_values, 1, domains
+                context.model, intensive_equation_values, 1, domains
             )
 
         return norms
