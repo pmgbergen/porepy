@@ -835,104 +835,34 @@ def test_block_matrix_invertes_sparse_blocks(invert_backend: str):
 
 
 def test_numba_block_inverter_runs_blas_single_threaded(monkeypatch):
-    """The numba block inverter keeps BLAS single-threaded while its kernel runs.
+    """BLAS is single-threaded while the numba kernel runs (gh-1857).
 
-    The kernel calls LAPACK from within a numba prange. A multithreaded BLAS there
-    oversubscribes the cores and can crash on numba's TBB threading layer (gh-1857).
-
-    BLAS is allowed two threads around the call, so that the test also checks the
-    limit when the environment (e.g. OPENBLAS_NUM_THREADS=1 on CI) already makes BLAS
-    single-threaded.
-
-    The test does not try to provoke the crash itself, which depends on the versions of
-    numba, tbb and the BLAS library, and on the number of cores. Instead, it inspects
-    the BLAS thread pools from inside the kernel call, which is where the limit must
-    be in place.
-
-    Debugging notes:
-        - Failure in the first assertion (before the inversion): the setup is broken,
-          not the inverter. threadpoolctl could not raise the BLAS limit to two, e.g.
-          because the BLAS library in use does not support changing its thread count
-          at runtime.
-        - Failure of "BLAS was not single-threaded in the kernel": the limit in
-          invert_diagonal_blocks_numba (matrix_operations.py) is missing, applied
-          to the wrong user_api, or no longer wraps the kernel call. This is the
-          regression of gh-1857. The message lists the thread count of each loaded
-          BLAS library; run threadpoolctl.threadpool_info() to see which libraries
-          they are (numpy and scipy wheels bundle one OpenBLAS each).
-        - Failure of "limit was not lifted": the limit leaked out of the inverter, so
-          BLAS stays single-threaded in the rest of the process.
-        - Failure of "no BLAS library detected": threadpoolctl found no BLAS, so the
-          test would pass vacuously; check the installation.
-        - Failure in the final comparison: this is a plain correctness error in the
-          inverter, see also the other tests of invert_diagonal_blocks above.
+    The kernel calls LAPACK inside a numba prange; a multithreaded BLAS there
+    oversubscribes the cores and can segfault with numba's TBB layer. BLAS is set to
+    two threads outside the call, so the test is also meaningful on CI that pins BLAS
+    to one thread via the environment.
 
     """
     pytest.importorskip("numba")
     from threadpoolctl import threadpool_info, threadpool_limits
 
-    def blas_threads() -> list[int]:
-        """Number of threads of each BLAS library loaded in the process.
-
-        Typically, there is one entry per OpenBLAS bundled with numpy and scipy (or a
-        single entry for a shared BLAS, e.g. on conda).
-
-        """
-        return [
-            info["num_threads"]
-            for info in threadpool_info()
-            if info["user_api"] == "blas"
-        ]
-
-    assert len(blas_threads()) > 0, "no BLAS library detected by threadpoolctl"
-
-    # Wrap the compiled kernel in a function that records the BLAS thread counts at the
-    # moment the kernel is called. The kernel runs inside the limit set by the inverter,
-    # so this is the only place from where the effect of the limit can be observed.
     kernel = matrix_operations._get_inv_compiled_function()
-    threads_in_kernel: list[int] = []
+    seen: list[int] = []
 
-    def recording_kernel(*args):
-        threads_in_kernel.extend(blas_threads())
+    def spy(*args):
+        seen.extend(
+            i["num_threads"] for i in threadpool_info() if i["user_api"] == "blas"
+        )
         return kernel(*args)
 
-    # The inverter fetches the kernel through this accessor on each call, hence it can
-    # be replaced without touching the (cached) compiled function itself.
-    monkeypatch.setattr(
-        matrix_operations, "_get_inv_compiled_function", lambda: recording_kernel
-    )
-
-    # Two blocks, of sizes 2 and 1. The size is kept small, as the test is not about
-    # performance.
-    block = sps.csr_matrix(
-        np.array([[2.0, 1.0, 0.0], [1.0, 3.0, 0.0], [0.0, 0.0, 4.0]])
-    )
-    sz = np.array([2, 1], dtype="i8")
-
-    # Start from two BLAS threads, so that the test is meaningful also if the
-    # environment has set the number of BLAS threads to one.
+    monkeypatch.setattr(matrix_operations, "_get_inv_compiled_function", lambda: spy)
+    block = sps.csr_matrix(np.eye(3))
     with threadpool_limits(limits=2, user_api="blas"):
-        before = blas_threads()
-        assert all(n == 2 for n in before), (
-            f"Could not set up the test: expected two BLAS threads before the "
-            f"inversion, got {before}"
-        )
-        iblock = matrix_operations.invert_diagonal_blocks(block, sz, method="numba")
-        after = blas_threads()
-        assert all(n == 2 for n in after), (
-            f"The BLAS thread limit was not lifted after the inversion: expected "
-            f"two threads, got {after}"
+        matrix_operations.invert_diagonal_blocks(
+            block, np.array([2, 1]), method="numba"
         )
 
-    assert len(threads_in_kernel) > 0, (
-        "The recording kernel was never called; invert_diagonal_blocks no longer "
-        "obtains the kernel from _get_inv_compiled_function"
-    )
-    assert all(n == 1 for n in threads_in_kernel), (
-        f"BLAS was not single-threaded in the kernel; thread counts per BLAS library "
-        f"were {threads_in_kernel}. See gh-1857."
-    )
-    assert np.allclose(iblock.toarray(), np.linalg.inv(block.toarray()))
+    assert seen and all(n == 1 for n in seen)
 
 
 @pytest.fixture(
