@@ -834,6 +834,54 @@ def test_block_matrix_invertes_sparse_blocks(invert_backend: str):
     assert np.allclose(iblock_ex, iblock.toarray())
 
 
+def test_numba_block_inverter_runs_blas_single_threaded(monkeypatch):
+    """The numba block inverter keeps BLAS single-threaded while its kernel runs.
+
+    The kernel calls LAPACK from within a numba prange. A multithreaded BLAS there
+    oversubscribes the cores and can crash on numba's TBB threading layer (issue 1857).
+
+    BLAS is allowed two threads around the call, so that the test also checks the
+    limit when the environment (e.g. OPENBLAS_NUM_THREADS=1 on CI) already makes BLAS
+    single-threaded.
+
+    """
+    pytest.importorskip("numba")
+    from threadpoolctl import threadpool_info, threadpool_limits
+
+    def blas_threads() -> list[int]:
+        return [
+            info["num_threads"]
+            for info in threadpool_info()
+            if info["user_api"] == "blas"
+        ]
+
+    kernel = matrix_operations._get_inv_compiled_function()
+    threads_in_kernel: list[int] = []
+
+    def recording_kernel(*args):
+        threads_in_kernel.extend(blas_threads())
+        return kernel(*args)
+
+    monkeypatch.setattr(
+        matrix_operations, "_get_inv_compiled_function", lambda: recording_kernel
+    )
+
+    block = sps.csr_matrix(
+        np.array([[2.0, 1.0, 0.0], [1.0, 3.0, 0.0], [0.0, 0.0, 4.0]])
+    )
+    sz = np.array([2, 1], dtype="i8")
+
+    with threadpool_limits(limits=2, user_api="blas"):
+        assert all(n == 2 for n in blas_threads())
+        iblock = matrix_operations.invert_diagonal_blocks(block, sz, method="numba")
+        # The limit is lifted again once the inversion is done.
+        assert all(n == 2 for n in blas_threads())
+
+    assert len(threads_in_kernel) > 0
+    assert all(n == 1 for n in threads_in_kernel)
+    assert np.allclose(iblock.toarray(), np.linalg.inv(block.toarray()))
+
+
 @pytest.fixture(
     params=[
         dict(
