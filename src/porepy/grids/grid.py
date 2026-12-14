@@ -61,6 +61,18 @@ class Grid:
             Identifier of the grid, set in :meth:`__new__`. By default, the next value
             of the class counter is used. A given id must be unique among the
             subdomains of the mixed-dimensional grid; this is not checked.
+        cell_l2g: ``default=None``
+
+            Index of each cell in the global grid. See :attr:`cell_l2g`.
+        cell_owner: ``default=None``
+
+            Rank owning each cell. See :attr:`cell_owner`.
+        face_l2g: ``default=None``
+
+            Index of each face in the global grid. See :attr:`face_l2g`.
+        node_l2g: ``default=None``
+
+            Index of each node in the global grid. See :attr:`node_l2g`.
 
     Raises:
         ValueError: If the cell_faces are not consistently oriented.
@@ -79,17 +91,6 @@ class Grid:
         obj.__id = next(cls._counter) if id is None else id
         return obj
 
-    # The following are set only on the grids of a local (MPI) mdg, see
-    # pp_solvers.parallel.local_mdg.
-    cell_l2g: np.ndarray
-    """Index of each cell in the global grid."""
-    cell_owner: np.ndarray
-    """Rank owning each cell."""
-    face_l2g: np.ndarray
-    """Index of each face in the global grid."""
-    node_l2g: np.ndarray
-    """Index of each node in the global grid."""
-
     def __init__(
         self,
         dim: int,
@@ -100,9 +101,25 @@ class Grid:
         history: Optional[Union[str, list[str]]] = None,
         external_tags: Optional[dict[str, np.ndarray]] = None,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         if not (dim >= 0 and dim <= 3):
             raise ValueError("A grid has to be of dimension 0, 1, 2, or 3.")
+
+        self.cell_l2g: Optional[np.ndarray] = cell_l2g
+        """Index of each cell in the global grid. Not ``None`` only for a grid of a
+        local (MPI) mdg, see :mod:`pp_solvers.parallel.local_mdg`."""
+        self.cell_owner: Optional[np.ndarray] = cell_owner
+        """Rank owning each cell. Not ``None`` only for a grid of a local (MPI) mdg."""
+        self.face_l2g: Optional[np.ndarray] = face_l2g
+        """Index of each face in the global grid. Not ``None`` only for a grid of a
+        local (MPI) mdg."""
+        self.node_l2g: Optional[np.ndarray] = node_l2g
+        """Index of each node in the global grid. Not ``None`` only for a grid of a
+        local (MPI) mdg."""
 
         self.dim: int = dim
         """Grid dimension. Should be in ``{0, 1, 2, 3}``."""
@@ -316,6 +333,10 @@ class Grid:
             history=self.history,
         )
         copy_attributes = [
+            "cell_l2g",
+            "cell_owner",
+            "face_l2g",
+            "node_l2g",
             "cell_volumes",
             "cell_centers",
             "face_centers",

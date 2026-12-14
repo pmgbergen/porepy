@@ -21,11 +21,24 @@ class PointGrid(Grid):
         id: ``default=None``
 
            Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_l2g: ``default=None``
+
+           Index of the cell in the global grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_owner: ``default=None``
+
+           Rank owning the cell, see :class:`~porepy.grids.grid.Grid`. If
+           ``cell_l2g`` is given, the face and node maps are set to empty arrays,
+           since a point grid has no faces and no nodes.
 
     """
 
     def __init__(
-        self, pt: np.ndarray, name: Optional[str] = None, id: Optional[int] = None
+        self,
+        pt: np.ndarray,
+        name: Optional[str] = None,
+        id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
     ) -> None:
         # check input
         if np.asarray(pt).shape[0] != 3:
@@ -47,4 +60,15 @@ class PointGrid(Grid):
         nodes = np.zeros((3, 0))
         self.cell_centers: np.ndarray = pt
 
-        super().__init__(0, nodes, face_nodes, cell_faces, name, id=id)
+        super().__init__(
+            0,
+            nodes,
+            face_nodes,
+            cell_faces,
+            name,
+            id=id,
+            cell_l2g=cell_l2g,
+            cell_owner=cell_owner,
+            face_l2g=np.zeros(0, dtype=int) if cell_l2g is not None else None,
+            node_l2g=np.zeros(0, dtype=int) if cell_l2g is not None else None,
+        )
