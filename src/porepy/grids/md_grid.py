@@ -36,6 +36,8 @@ class MixedDimensionalGrid:
     global_num_cells: list[int]
     """Set only on a local (MPI) mdg: number of cells of every grid of the global mdg,
     in the order ``subdomains() + interfaces()``."""
+    global_num_subdomains: int
+    """Set only on a local (MPI) mdg: number of subdomains of the global mdg."""
 
     def __init__(self) -> None:
         self.name = "Mixed-dimensional grid"
