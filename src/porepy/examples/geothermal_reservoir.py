@@ -14,6 +14,7 @@ needed for quicker test runs.
 """
 
 import logging
+import time
 from typing import TYPE_CHECKING, Callable, cast
 
 import numpy as np
@@ -177,8 +178,11 @@ class WellBoundaryConditions(pp.PorePyModel):
         return values
 
 
-class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
-    """Class defining Neumann BCs on well grids during the first time interval.
+class NeumannWellBCsBeforeInjection(pp.PorePyModel):
+    """Class defining Neumann BCs on well grids before the start of injection.
+
+    The wells are closed (zero-flux Neumann BCs) up to and including the time given by
+    :meth:`injection_start_time`. Thereafter, the BC types of the super classes apply.
 
     Rediscretization happens when calling rediscretize_fluxes in the solution strategy
     class. By default, both diffusive fluxes in lower-dimensional subdomains are tagged
@@ -196,8 +200,48 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
             [pp.ad.MergedOperator], bool
         ]
 
+    def injection_start_time(self) -> float:
+        """Time at which the wells open, read from ``params["injection_start_time"]``.
+
+        The value should coincide with a point of the time schedule, so that the switch
+        from closed to open wells coincides with the start of a time step.
+
+        Returns:
+            The injection start time [s].
+
+        Raises:
+            KeyError: If ``"injection_start_time"`` is not set in the model parameters.
+
+        """
+        try:
+            return float(self.params["injection_start_time"])
+        except KeyError as e:
+            raise KeyError(
+                "Model parameter 'injection_start_time' must be set to use "
+                f"{NeumannWellBCsBeforeInjection.__name__}."
+            ) from e
+
+    def _is_closed_well(self, sd: pp.Grid) -> bool:
+        """Whether sd is a well grid and the wells are closed at the current time.
+
+        The <= comparison keeps the wells closed throughout the time step ending at the
+        injection start time, consistent with the implicit time stepping employed in
+        PorePy.
+
+        Parameters:
+            sd: The subdomain to check.
+
+        Returns:
+            True if sd is a well grid and injection has not yet started.
+
+        """
+        return (
+            self.is_well_grid(sd)
+            and self.time_manager.time <= self.injection_start_time()
+        )
+
     def bc_type_darcy_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
-        """Return Neumann BC for Darcy flux on well grids during first time interval.
+        """Return Neumann BC for Darcy flux on well grids before injection starts.
 
         Parameters:
             sd: The subdomain for which to return the BC type.
@@ -205,16 +249,9 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
         Returns:
             The boundary condition type for Darcy flux on the given subdomain.
         """
-        if (
-            self.is_well_grid(sd)
-            and self.time_manager.time <= self.time_manager.schedule.get_array()[1]
-        ):
-            # Before start of injection, impose Neumann BCs on well grids. A zero-flux
-            # condition is imposed by default when no BC values are specified. The <=
-            # comparison ensures that the BCs are kept as Neumann as long as the time
-            # step is within the first time interval [0, t1], where t1 is the start time
-            # of injection, consistent with the implicit time stepping employed in
-            # PorePy.
+        if self._is_closed_well(sd):
+            # A zero-flux condition is imposed by default when no BC values are
+            # specified.
             domain_sides = self.domain_boundary_sides(sd)
             inds = domain_sides.top if self.nd == 3 else domain_sides.north
             return pp.BoundaryCondition(sd, inds, "neu")
@@ -222,7 +259,7 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
             return super().bc_type_darcy_flux(sd)  # type: ignore[misc]
 
     def bc_type_fourier_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
-        """Return Neumann BC for Fourier flux on well grids during first time interval.
+        """Return Neumann BC for Fourier flux on well grids before injection starts.
 
         Parameters:
             sd: The subdomain for which to return the BC type.
@@ -230,16 +267,9 @@ class NeumannWellBCsFirstTimeInterval(pp.PorePyModel):
         Returns:
             The boundary condition type for Fourier flux on the given subdomain.
         """
-        if (
-            self.is_well_grid(sd)
-            and self.time_manager.time <= self.time_manager.schedule.get_array()[1]
-        ):
-            # Before start of injection, impose Neumann BCs on well grids. A zero-flux
-            # condition is imposed by default when no BC values are specified. The <=
-            # comparison ensures that the BCs are kept as Neumann as long as the time
-            # step is within the first time interval [0, t1], where t1 is the start time
-            # of injection, consistent with the implicit time stepping employed in
-            # PorePy.
+        if self._is_closed_well(sd):
+            # A zero-flux condition is imposed by default when no BC values are
+            # specified.
             domain_sides = self.domain_boundary_sides(sd)
             inds = domain_sides.top if self.nd == 3 else domain_sides.north
             return pp.BoundaryCondition(sd, inds, "neu")
@@ -252,7 +282,7 @@ class GeothermalReservoirWellBCs(  # type: ignore[misc]
     pp.constitutive_laws.GravityForce,
     pp.constitutive_laws.CubicLawPermeability,
     # BC mixins
-    NeumannWellBCsFirstTimeInterval,
+    NeumannWellBCsBeforeInjection,
     WellBoundaryConditions,
     HydrostaticBoundaryPressureValues,
     ThermalGradientBoundaryTemperatureValues,
@@ -295,26 +325,19 @@ def set_model_params():
     )
 
     # Define time schedule for the simulation.
-    schedule = np.array([0, pp.HOUR, 10 * pp.HOUR, 100 * pp.DAY])
+    schedule = np.array([0, 5 * pp.MINUTE, 100 * pp.DAY])
 
     # Add initialization time interval.
-    dt_init = 3 * pp.YEAR
-    schedule += dt_init * 2.5
+    dt_init = 10 * pp.YEAR
+    schedule += dt_init * 1.1
     schedule = np.insert(schedule, 0, 0.0)
     # Define injection pressures as list of len = schedule.size. For other protocol
     # values, broadcasting of single values is used for simplicity. The following
     # schedule is somewhat arbitrary, but meant to represent a ramping up of injection
     # pressures over time. The initial low pressure represents a start from near
     # hydrostatic conditions.
-    # We ramp up from 1e5 to 5e6 Pa during initialization (well is closed using a
-    # Neumann BC), then ramp up to 9e6 Pa at injection start (1 hour), then increase to
-    # 11e6 Pa after 10 hours, and finally to 15e6 Pa after 200 days.
-    injection_pressures = [1e5, 5e6, 9e6, 11e6, 15e6]  # [Pa]
-    # Convenient shortening of simulation schedule for quick simulations. The point is
-    # that injection_pressures must match the size of schedule.
-    schedule_length = schedule.size  # Change to 3 or 4 for quicker runs.
-    schedule = schedule[:schedule_length]
-    injection_pressures = injection_pressures[:schedule_length]
+    # We ramp up from atmospheric to operation pressure after initialisation.
+    injection_pressures = [pp.ATMOSPHERIC_PRESSURE, pp.ATMOSPHERIC_PRESSURE, 1e7, 1e7]
 
     # Time step control, with one interval per schedule point. The same constraint on
     # nonlinear iterations is used throughout, allowing more iterations than default
@@ -322,29 +345,23 @@ def set_model_params():
     constraint = pp.time_stepper.TargetNonlinearIterations(
         iter_min=6, iter_max=10, decrease_factor=0.5, increase_factor=1.8
     )
-    intervals = [
-        pp.time_stepper.TimeInterval.create(
-            t_start=t_start,
-            dt_start=dt_init,
-            constraints=[constraint],
-            dt_min=0.1 * pp.HOUR,
-            dt_max=max(pp.YEAR, dt_init),
+    # Tailored start time steps for each interval:
+    # 0: Large time step for initialisation.
+    # 1: Small step tuned to ensure convergence as the well is opened.
+    # 2: Increase to half of the time of the main simulation.
+    dt_starts = [dt_init, 20 * pp.SECOND, 50 * pp.DAY]
+    intervals = []
+    for i in range(schedule.size - 1):
+        intervals.append(
+            pp.time_stepper.TimeInterval.create(
+                t_start=schedule[i],
+                dt_start=dt_starts[i],
+                constraints=[constraint],
+                dt_min=pp.SECOND if i == 1 else pp.HOUR,
+                dt_max=dt_init,
+            )
         )
-        for t_start in schedule[:-1]
-    ]
-    if len(intervals) > 1:
-        # At the start of injection, the well BCs switch from closed (Neumann) to
-        # prescribed pressure (Dirichlet). The resulting abrupt change requires time
-        # steps of the order of a minute for the nonlinear solver to converge. Starting
-        # with a small time step avoids repeated failed attempts with large ones.
-        intervals[1] = pp.time_stepper.TimeInterval.create(
-            t_start=schedule[1],
-            dt_start=10 * pp.SECOND,
-            constraints=[constraint],
-            dt_min=pp.SECOND,
-            dt_max=max(pp.YEAR, dt_init),
-            name="Injection start",
-        )
+
     time_manager = pp.TimeManager(
         schedule=pp.time_stepper.Schedule(intervals=intervals, t_end=schedule[-1])
     )
@@ -360,6 +377,8 @@ def set_model_params():
     model_params = {
         # Set time manager.
         "time_manager": time_manager,
+        # The wells are closed during initialization and open at schedule[1].
+        "injection_start_time": schedule[1],
         # Set physical parameters.
         "lithostatic_stress_multipliers": np.array([0.8, 1.2, 1.0]),
         "injection_well_temperatures": 300.00,
@@ -405,7 +424,13 @@ def set_model_params():
     return model_params
 
 
-def set_solver_params():
+def set_solver_params() -> tuple[dict, type[pp.solvers.NewtonSolver]]:
+    """Parameters and class of the nonlinear solver used in the example.
+
+    Returns:
+        Tuple of the solver parameters and the nonlinear solver class.
+
+    """
     # Define parameters for the non-linear solver.
     solver_params = {
         "prepare_simulation": True,
@@ -414,28 +439,35 @@ def set_solver_params():
         "nl_convergence_res_atol": 1e-7,  # Residual norm
         "nl_divergence_inc_atol": 1e12,
         "nl_divergence_res_atol": 1e12,
-        # Line search / Solution Strategies. These are considered "advanced" options,
-        # improving the robustness of the nonlinear solver at the cost of some
-        # additional computational overhead. Delete/comment the following lines for the
-        # default Newton's method.
-        "nonlinear_solver": pp.solvers.ConstraintLineSearchNonlinearSolver,
-        # Set to 1 to use turn on a residual-based line search. This involves some extra
-        # residual evaluations and may be quite costly.
-        "global_line_search": 0,
-        # Set to 0 to use turn off the tailored line search, see the class
-        # ConstraintLineSearchNonlinearSolver. This line search is cheap and has proven
-        # effective for (some versions of) this particular simulation setup.
-        "local_line_search": 1,
     }
-    return solver_params
+    # Line search / Solution Strategies. These are considered "advanced" options,
+    # improving the robustness of the nonlinear solver at the cost of some
+    # additional computational overhead. Delete/comment the following lines for the
+    # default Newton's method. See also returned solver class.
+    solver_params.update(
+        {
+            # Set to 1 to use turn on a residual-based line search. This involves some
+            # extra residual evaluations and may be quite costly.
+            "global_line_search": 0,
+            # Set to 0 to use turn off the tailored line search, see the class
+            # ConstraintLineSearchNonlinearSolver. This line search is cheap and has
+            # proven effective for (some versions of) this particular simulation setup.
+            "local_line_search": 1,
+        }
+    )
+    return solver_params, pp.solvers.ConstraintLineSearchNonlinearSolver
 
 
 def run_example() -> list[pp.PorePyModel]:
     """Run the geothermal reservoir example and return the model."""
+    t_0 = time.time()
     models: list[pp.PorePyModel] = []
     model = GeothermalReservoirWellBCs(set_model_params())
-    pp.ModelRunner(model, set_solver_params()).run()
+    solver_params, nl_solver_class = set_solver_params()
+    nl_solver = nl_solver_class(solver_params)
+    pp.ModelRunner(model, params=solver_params, nonlinear_solver=nl_solver).run()
     models.append(model)
+    logger.info(f"Ran geothermal example in {time.time() - t_0} seconds.")
     return models
 
 
