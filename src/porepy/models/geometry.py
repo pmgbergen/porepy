@@ -887,6 +887,10 @@ class ModelGeometry(pp.PorePyModel):
         primary_subdomains: list[pp.Grid] = []
         for intf in interfaces:
             primary_subdomains.append(self.mdg.interface_to_subdomain_pair(intf)[0])
+        # Remove duplicates from the list. Consider a situation where multiple
+        # interfaces have the ambient-dimension grid as their primary subdomain. Without
+        # this, redundant work will be done (num_interfaces) times.
+        primary_subdomains = list(dict.fromkeys(primary_subdomains))
 
         # Projection operator between the subdomains and interfaces. The projection is
         # constructed to only consider the higher-dimensional subdomains.
