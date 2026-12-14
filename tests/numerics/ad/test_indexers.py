@@ -470,3 +470,9 @@ def test_empty_indices(indexer_type: str):
     assert len(grouped["x"]) == 1, "Only the non-empty domain."
     assert list(grouped["x"].keys())[0] == grid_0
     np.testing.assert_array_equal(list(grouped["x"].values())[0], [0, 1])
+
+    # With drop_empty=False, the empty indices are kept.
+    grouped = indexer.group_by_name(drop_empty=False)
+    assert list(grouped) == ["x", "y"]
+    assert len(grouped["x"]) == 2, "Both domains."
+    assert any(dofs.size == 0 for dofs in grouped["x"].values())
