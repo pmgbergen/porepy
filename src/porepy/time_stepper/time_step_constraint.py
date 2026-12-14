@@ -166,9 +166,7 @@ class CourantTimeStepConstraint(TimeStepConstraint):
             )
 
         # The maxima below are taken over the local grids only.
-        assert model.mdg.comm.size == 1, (
-            "CourantTimeStepConstraint works only in the sequential case."
-        )
+        model.mdg.comm.assert_sequential("CourantTimeStepConstraint")
 
         dt = float("inf")
         for subdomain in model.mdg.subdomains():
