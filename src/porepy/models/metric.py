@@ -47,6 +47,22 @@ class VectorContext:
     )
     """Results of :meth:`select`, by the tags."""
 
+    def check_size(self, values: np.ndarray) -> None:
+        """Check that an array is a vector of the kind that this context describes.
+
+        Parameters:
+            values: The array to check.
+
+        Raises:
+            ValueError: If the array does not have the size of :attr:`indexer`.
+
+        """
+        if values.size != self.indexer.size:
+            raise ValueError(
+                f"The vector has {values.size} entries, but its context describes "
+                f"{self.indexer.size}."
+            )
+
     def select(
         self, tags: Sequence[pp.solvers.OperatorTag] | None
     ) -> tuple[VectorContext, np.ndarray | slice]:
@@ -100,6 +116,10 @@ class Metric(ABC):
 
         Returns:
             Dictionary mapping a name (e.g., of a variable or equation) to its norm.
+
+        Raises:
+            ValueError: If ``values`` does not have the size that ``context``
+                describes.
 
         """
         pass
@@ -167,6 +187,7 @@ class EuclideanMetric(Metric):
             Dictionary with the key ``"norm"`` and the norm as value.
 
         """
+        context.check_size(values)
         return {
             "norm": _normalized_euclidean_norm(
                 values[context.indexer.owned(context.comm)], context.comm
@@ -205,6 +226,7 @@ class VariableBasedEuclideanMetric(Metric):
             ``values``.
 
         """
+        context.check_size(values)
         selected, projection = context.select(self.variable_tags)
         return _norms_by_name(selected, values[projection])
 
@@ -240,6 +262,7 @@ class EquationBasedEuclideanMetric(Metric):
             ``values``.
 
         """
+        context.check_size(values)
         selected, projection = context.select(self.equation_tags)
         return _norms_by_name(selected, values[projection])
 
@@ -313,6 +336,7 @@ class VariableBasedLebesgueMetric(Metric):
             part of ``values``.
 
         """
+        context.check_size(values)
         selected_context, projection = context.select(self.variable_tags)
         values = values[projection]
         selected = selected_context.indexer.indices
@@ -382,6 +406,7 @@ class EquationBasedLebesgueMetric(Metric):
         """
         equation_system = context.model.equation_system
         norms: dict[str, float] = {}
+        context.check_size(values)
         selected_context, projection = context.select(self.equation_tags)
         values = values[projection]
         for name, grids_dofs in selected_context.indexer.group_by_name().items():

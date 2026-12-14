@@ -328,6 +328,7 @@ class NanDivergenceCriterion(DivergenceCriterion):
 
         """
         value, context = kwargs["value"], kwargs["context"]
+        context.check_size(value)
         # All processes must agree.
         if context.comm.any(
             bool(np.isnan(value[context.indexer.owned(context.comm)]).any())
