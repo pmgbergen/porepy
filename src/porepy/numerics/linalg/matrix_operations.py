@@ -11,6 +11,7 @@ from typing import Literal, Optional, Union, cast, overload
 import networkx as nx
 import numpy as np
 import scipy.sparse as sps
+from threadpoolctl import threadpool_limits
 
 import porepy as pp
 
@@ -1433,7 +1434,14 @@ def invert_diagonal_blocks(
         sz = np.insert(size, 0, 0).astype(np.int32)
 
         inv_compiled_function = _get_inv_compiled_function()
-        inv_a = inv_compiled_function(is_csr_q, data, indices, indptr, sz)
+        # The kernel inverts the blocks in parallel (numba prange), and each inversion
+        # is a LAPACK call. A multithreaded BLAS would start its own threads within
+        # every numba worker; this oversubscribes the cores, slows the inversion down
+        # by an order of magnitude, and can crash when numba uses its TBB threading
+        # layer (issue 1857). The parallelism should come from the loop over blocks, so
+        # BLAS is kept single-threaded while the kernel runs.
+        with threadpool_limits(limits=1, user_api="blas"):
+            inv_a = inv_compiled_function(is_csr_q, data, indices, indptr, sz)
         return inv_a
 
     # Remove blocks of size 0
