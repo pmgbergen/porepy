@@ -56,6 +56,11 @@ class Grid:
         external_tags: ``default=None``
 
             External tags for nodes and grids. Will be added to :attr:`~tags`.
+        id: ``default=None``
+
+            Identifier of the grid, set in :meth:`__new__`. By default, the next value
+            of the class counter is used. A given id must be unique among the
+            subdomains of the mixed-dimensional grid; this is not checked.
 
     Raises:
         ValueError: If the cell_faces are not consistently oriented.
@@ -67,11 +72,11 @@ class Grid:
     __id: int
     """Name-mangled reference to assigned ID."""
 
-    def __new__(cls, *args, **kwargs) -> Grid:
-        """Make object and set ID by forwarding :attr:`_counter`."""
+    def __new__(cls, *args, id: Optional[int] = None, **kwargs) -> Grid:
+        """Make object and set ID, either as given or by forwarding :attr:`_counter`."""
 
         obj = object.__new__(cls)
-        obj.__id = next(cls._counter)
+        obj.__id = next(cls._counter) if id is None else id
         return obj
 
     # The following are set only on the grids of a local (MPI) mdg, see
@@ -94,6 +99,7 @@ class Grid:
         name: str,
         history: Optional[Union[str, list[str]]] = None,
         external_tags: Optional[dict[str, np.ndarray]] = None,
+        id: Optional[int] = None,
     ) -> None:
         if not (dim >= 0 and dim <= 3):
             raise ValueError("A grid has to be of dimension 0, 1, 2, or 3.")

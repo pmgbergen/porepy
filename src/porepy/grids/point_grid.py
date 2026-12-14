@@ -18,10 +18,15 @@ class PointGrid(Grid):
         name: ``default=None``
 
            Name of grid, passed to super constructor.
+        id: ``default=None``
+
+           Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
 
     """
 
-    def __init__(self, pt: np.ndarray, name: Optional[str] = None) -> None:
+    def __init__(
+        self, pt: np.ndarray, name: Optional[str] = None, id: Optional[int] = None
+    ) -> None:
         # check input
         if np.asarray(pt).shape[0] != 3:
             raise ValueError("PointGrid: points must be given in 3 dimensions")
@@ -42,4 +47,4 @@ class PointGrid(Grid):
         nodes = np.zeros((3, 0))
         self.cell_centers: np.ndarray = pt
 
-        super().__init__(0, nodes, face_nodes, cell_faces, name)
+        super().__init__(0, nodes, face_nodes, cell_faces, name, id=id)
