@@ -36,6 +36,7 @@ dependencies = [
     "shapely",
     "six",
     "sympy",
+    "threadpoolctl",
     "typing_extensions",
 ]
 
