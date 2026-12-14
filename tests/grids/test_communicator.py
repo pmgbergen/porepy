@@ -91,3 +91,22 @@ def test_exporter_is_serial_only(tmp_path):
     mdg.comm = _HalfOwned()
     with pytest.raises(NotImplementedError):
         pp.Exporter(mdg, "file", folder_name=tmp_path)
+
+
+def test_mpfa_on_grid_without_cells():
+    """A rank may hold no cell of a 2d fracture."""
+    sd = pp.CartGrid([2, 2])
+    sd.compute_geometry()
+    empty, _, _ = pp.partition.extract_subgrid(sd, np.zeros(0, dtype=int))
+    data = pp.initialize_data(
+        {},
+        "flow",
+        {
+            "second_order_tensor": pp.SecondOrderTensor(np.ones(0)),
+            "bc": pp.BoundaryCondition(empty),
+            "ambient_dimension": 3,
+        },
+    )
+    pp.Mpfa("flow").discretize(empty, data)
+    matrices = data[pp.DISCRETIZATION_MATRICES]["flow"]
+    assert matrices["flux"].shape == (0, 0)
