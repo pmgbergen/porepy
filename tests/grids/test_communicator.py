@@ -72,13 +72,10 @@ def test_criteria_only_see_owned_entries(kind: str):
     assert np.isnan(metric(values)["norm"])
 
 
-def test_serial_solver_is_rejected_in_parallel():
-    model = pp.SinglePhaseFlow({"times_to_export": []})
-    model.prepare_simulation()
-    model.mdg.comm = _HalfOwned()
-    solver = pp.solvers.NewtonSolver(linear_solver=pp.solvers.LinearSolverDirect())
-    with pytest.raises(RuntimeError, match="does not support parallel"):
-        solver.solve(model)
+def test_assert_sequential():
+    pp.Communicator().assert_sequential()
+    with pytest.raises(RuntimeError, match="Foo does not support parallel runs"):
+        _HalfOwned().assert_sequential("Foo")
 
 
 def test_exporter_is_serial_only(tmp_path):

@@ -107,8 +107,16 @@ class NewtonSolver(NonlinearSolverBase):
 
     """
 
-    supports_distributed: bool = True
-    """Whether the solver may be used on a partitioned (parallel) grid."""
+    def supports_distributed(self) -> bool:
+        """The Newton solver works on a partitioned grid if its linear solver does.
+
+        The convergence and divergence criteria and their metrics are expected to be
+        collective, i.e., to reduce over all processes (see
+        :class:`~porepy.grids.communicator.Communicator`). This is not checked: custom
+        criteria that only see local data must not be used in parallel runs.
+
+        """
+        return self.linear_solver.supports_distributed()
 
     def __init__(
         self,
@@ -410,16 +418,6 @@ class NewtonSolver(NonlinearSolverBase):
         """
         # Model-dependent setup of a linear solver is done once.
         if not self._linear_solver_initialized:
-            if model.mdg.comm.size > 1:
-                # A serial linear solver would run without complaint, but every
-                # process would solve its own local system, which is wrong.
-                for solver in (self, self.linear_solver):
-                    if not getattr(solver, "supports_distributed", False):
-                        raise RuntimeError(
-                            f"{type(solver).__name__} does not support parallel runs."
-                            " For the linear solver, use "
-                            "pp_solvers.parallel.MPIIterativeLinearSolver."
-                        )
             self.linear_solver.initialize_with_model(model)
             _deprecation_warning_assemble_linear_system(model)
             self._linear_solver_initialized = True

@@ -98,9 +98,20 @@ class NonlinearSolverBase(ABC):
     """Abstract base class defining the interface for nonlinear solvers.
 
     Do not add method implementations or fields into it; this class should remain purely
-    abstract.
+    abstract. The only exception is :meth:`supports_distributed`.
 
     """
+
+    def supports_distributed(self) -> bool:
+        """Whether the solver can solve a model on a partitioned (parallel) grid.
+
+        :class:`~porepy.models.model_runner.ModelRunner` refuses to run a solver that
+        returns False on a partitioned grid. The default is False: a solver must opt in
+        after making sure that everything it does is collective, i.e., that all
+        processes take the same decisions.
+
+        """
+        return False
 
     @abstractmethod
     def solve(self, model: pp.PorePyModel) -> NonlinearSolverStatus:

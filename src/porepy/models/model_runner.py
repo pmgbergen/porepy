@@ -314,6 +314,8 @@ class ModelRunner:
 
     def run(self) -> ModelRunnerStatus:
         """Run the model (stationary or time-dependent)."""
+        if not self.solver.supports_distributed():
+            self.model.mdg.comm.assert_sequential(type(self.solver).__name__)
         # Run simulation.
         if self._is_time_dependent:
             simulation_status = self._run_time_dependent()

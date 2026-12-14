@@ -11,7 +11,8 @@ This module is the serial version and knows nothing about MPI. A partitioned mdg
 carries a subclass of :class:`Communicator` (see ``pp_solvers.parallel``), where each
 rank holds *owned* cells and copies of other ranks' *ghost* cells.
 
-All methods except :meth:`Communicator.owned_cells` are collective: in parallel, every
+All methods except :meth:`Communicator.owned_cells` and
+:meth:`Communicator.assert_sequential` are collective: in parallel, every
 rank must call them, in the same order, or the run hangs. The owned entries of an
 equation or variable vector are given by
 :meth:`~porepy.numerics.ad.indexers.Indexer.owned`.
@@ -72,6 +73,23 @@ class Communicator:
 
         """
         return np.ones(grid.num_cells, dtype=bool)
+
+    def assert_sequential(self, what: str = "This operation") -> None:
+        """Raise if the grid is partitioned between processes.
+
+        Not collective: the number of processes is the same on all of them, so they all
+        raise or none does.
+
+        Parameters:
+            what: Name of the code that works on a sequential run only, used in the
+                error message.
+
+        Raises:
+            RuntimeError: If :attr:`size` is larger than one.
+
+        """
+        if self.size > 1:
+            raise RuntimeError(f"{what} does not support parallel runs.")
 
     def any(self, flag: bool) -> bool:
         """Whether ``flag`` is true on any process.

@@ -957,3 +957,26 @@ def test_rejected_iterate_is_not_accepted_as_converged():
     assert isinstance(status, NonlinearSolverStatusFailed)
     assert not status.is_converged()
     assert status.is_failed()
+
+
+class _DistributedLinearSolver(pp.solvers.LinearSolverDirect):
+    """A linear solver declaring that it can solve a partitioned system."""
+
+    def supports_distributed(self) -> bool:
+        return True
+
+
+def test_supports_distributed():
+    """Solvers support parallel runs only if they, and their parts, declare it."""
+    direct = pp.solvers.LinearSolverDirect()
+    distributed = _DistributedLinearSolver()
+    assert not direct.supports_distributed()
+    assert distributed.supports_distributed()
+
+    # Newton asks its linear solver.
+    assert not pp.solvers.NewtonSolver(linear_solver=direct).supports_distributed()
+    assert pp.solvers.NewtonSolver(linear_solver=distributed).supports_distributed()
+
+    # The line search is local, whatever the linear solver is.
+    line_search = pp.solvers.LineSearchNewtonSolver(linear_solver=distributed)
+    assert not line_search.supports_distributed()

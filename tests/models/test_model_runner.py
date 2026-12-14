@@ -143,6 +143,8 @@ def test_early_stop(num_steps, stop_status):
     model = MagicMock()
     model.time_manager.final_time_reached.return_value = False
     model.time_manager.dt = 1.0
+    # A mock would reject the name `assert_sequential`.
+    model.mdg.comm = pp.Communicator()
     time_stepper = MagicMock()
     time_stepper.perform_time_step.return_value = (
         pp.time_stepper.TimeStepperStatusSuccess(time=0, attempts=[])
@@ -157,3 +159,23 @@ def test_early_stop(num_steps, stop_status):
     else:
         assert runner.run() is stop_status
     assert time_stepper.perform_time_step.call_count == num_steps
+
+
+def test_runner_refuses_solver_without_parallel_support():
+    """A solver that does not support parallel runs is rejected on a partitioned
+    grid, before anything is solved."""
+
+    class TwoProcesses(pp.Communicator):
+        @property
+        def size(self) -> int:
+            return 2
+
+    model = pp.SinglePhaseFlow({"times_to_export": []})
+    model.prepare_simulation()
+    model.mdg.comm = TwoProcesses()
+    solver = pp.solvers.NewtonSolver(linear_solver=pp.solvers.LinearSolverDirect())
+    runner = pp.ModelRunner(
+        model, {"prepare_simulation": False}, nonlinear_solver=solver
+    )
+    with pytest.raises(RuntimeError, match="NewtonSolver does not support parallel"):
+        runner.run()

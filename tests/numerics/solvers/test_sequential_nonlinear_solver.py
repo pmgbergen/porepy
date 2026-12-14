@@ -256,3 +256,22 @@ def test_active_equations_variables(
         dict.fromkeys(var for vars in active_variables_per_solver for var in vars)
     )
     assert actual_active_variables == expected_active_variables
+
+
+def test_supports_distributed():
+    """The sequential solver supports parallel runs if all its subsolvers do."""
+
+    class Distributed(MockInnerSolver):
+        def supports_distributed(self) -> bool:
+            return True
+
+    def make(cls):
+        return cls(nonlinear_solve_success=[], active_equations=[], active_variables=[])
+
+    def sequential(*subsolvers):
+        return pp.solvers.SequentialNonlinearSolver(subsolvers=list(subsolvers))
+
+    assert sequential(make(Distributed), make(Distributed)).supports_distributed()
+    assert not sequential(
+        make(Distributed), make(MockInnerSolver)
+    ).supports_distributed()

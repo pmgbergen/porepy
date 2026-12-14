@@ -166,10 +166,12 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
             all_operators=set(model.equation_system.variables),
         )
 
+    def supports_distributed(self) -> bool:
+        """The sequential solver works on a partitioned grid if all subsolvers do."""
+        return all(subsolver.supports_distributed() for subsolver in self.subsolvers)
+
     def solve(self, model: pp.PorePyModel) -> NonlinearSolverStatus:
         """Solve the nonlinear system with the sequential iterative scheme."""
-        if model.mdg.comm.size > 1:  # Its criteria only see local data.
-            raise RuntimeError("The sequential solver does not support parallel runs.")
         # Collection of results data.
         subsolver_statuses: list[list[NonlinearSolverStatus]] = []
         # Reset the criteria.
