@@ -88,6 +88,9 @@ class MortarGrid:
     _counter = count(0)
     """Counter of instantiated mortar grids. See :meth:`__new__` and :meth:`id`."""
 
+    __id: int
+    """Id of the mortar grid. Initialized in :meth:`__new__`."""
+
     def __new__(cls, *args, id: Optional[int] = None, **kwargs):
         """Make object and set ID, either as given or by forwarding :attr:`_counter`."""
 
