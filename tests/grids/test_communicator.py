@@ -39,6 +39,7 @@ def test_serial_reductions():
 
 
 def test_owned_cells_select_values_to_reduce():
+    """Ghost values are left out by selecting the owned cells before reducing."""
     comm, sd = _HalfOwned(), _grid()
     values = np.array([1.0, 2.0, 30.0, 40.0])
     owned = comm.owned_cells(sd)
