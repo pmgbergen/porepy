@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1858: MAINT: Maintenance of geothermal example and its tests.
 PR 1853: MAINT: Bespoke time stepper for geothermal example.
 PR 1852: MAINT: Apply lithostatic stress also at initial time.
 PR 1850: TST: Second partial replace of assert np.allclose in tests.
