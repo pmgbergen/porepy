@@ -1173,3 +1173,13 @@ def test_explicit_ids_do_not_advance_the_counter():
     _mortar_grid(id=100)
     after = _mortar_grid().id
     assert after == before + 1
+
+
+def test_global_index_maps_of_mortar_grid():
+    """The maps are None by default and stored if given to the constructor."""
+    default = _mortar_grid()
+    assert default.cell_l2g is None and default.cell_owner is None
+
+    cells, owner = np.array([4, 5]), np.array([0, 1])
+    intf = _mortar_grid(cell_l2g=cells, cell_owner=owner)
+    assert np.all(intf.cell_l2g == cells) and np.all(intf.cell_owner == owner)
