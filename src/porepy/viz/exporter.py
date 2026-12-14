@@ -132,8 +132,7 @@ class Exporter:
                 "Exporter only supports subdomain and mixed-dimensional grids."
             )
 
-        if self._mdg.comm.size > 1:
-            raise NotImplementedError("Export of a partitioned grid is not supported.")
+        self._mdg.comm.assert_sequential("Exporter")
 
         # Store target location for storing vtu and pvd files.
         self._file_name: Path = Path(file_name)
