@@ -236,8 +236,8 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
                 solution=new_iterate,
                 residual=full_residual,
                 iteration_index=iteration_index + 1,
-                variables=variables,
-                equations=equations,
+                increment_context=variables,
+                residual_context=equations,
             )
             # Iteration index is off by one, because MaxIterationsCriterion explicitly
             # starts count from 1, see its docstring.

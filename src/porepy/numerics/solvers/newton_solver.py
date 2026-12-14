@@ -662,8 +662,8 @@ class NewtonSolver(NonlinearSolverBase):
                 evaluate_jacobian=False, equations=self.get_active_equations(model)
             ),
             iteration_index=self.iteration_index,
-            variables=self.get_vector_contexts(model)[0],
-            equations=self.get_vector_contexts(model)[1],
+            increment_context=self.get_vector_contexts(model)[0],
+            residual_context=self.get_vector_contexts(model)[1],
         )
 
         # Logging and progress bar update.
@@ -714,8 +714,8 @@ class NewtonSolver(NonlinearSolverBase):
             reference_increment=iterate,
             residual=residual,
             reference_residual=residual,
-            variables=variables,
-            equations=equations,
+            increment_context=variables,
+            residual_context=equations,
         )
 
         # Check divergence status based on current iteration.
@@ -725,8 +725,8 @@ class NewtonSolver(NonlinearSolverBase):
             residual=residual,
             reference_residual=residual,
             num_iterations=self.iteration_index,
-            variables=variables,
-            equations=equations,
+            increment_context=variables,
+            residual_context=equations,
         )
 
         return convergence_status, divergence_status, convergence_info

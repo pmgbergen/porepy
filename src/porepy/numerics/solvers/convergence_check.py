@@ -645,77 +645,77 @@ class IncrementBasedNanCriterion(NanDivergenceCriterion):
     """NaN divergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, variables: pp.VectorContext, **kwargs
+        self, increment: np.ndarray, increment_context: pp.VectorContext, **kwargs
     ) -> ConvergenceStatus:
         """Check for NaN values in the increment.
 
         Parameters:
             increment: Nonlinear increment to check for NaN values.
-            variables: Describes ``increment``.
+            increment_context: Describes ``increment``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(context=variables, value=increment)
+        return super().check(context=increment_context, value=increment)
 
 
 class ResidualBasedNanCriterion(NanDivergenceCriterion):
     """NaN divergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, equations: pp.VectorContext, **kwargs
+        self, residual: np.ndarray, residual_context: pp.VectorContext, **kwargs
     ) -> ConvergenceStatus:
         """Check for NaN values in the residual.
 
         Parameters:
             residual: Residual to check for NaN values.
-            equations: Describes ``residual``.
+            residual_context: Describes ``residual``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(context=equations, value=residual)
+        return super().check(context=residual_context, value=residual)
 
 
 class IncrementBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
     """Absolute divergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, variables: pp.VectorContext, **kwargs
+        self, increment: np.ndarray, increment_context: pp.VectorContext, **kwargs
     ) -> ConvergenceStatus:
         """Check for divergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for divergence.
-            variables: Describes ``increment``.
+            increment_context: Describes ``increment``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(context=variables, value=increment)
+        return super().check(context=increment_context, value=increment)
 
 
 class ResidualBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
     """Absolute divergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, equations: pp.VectorContext, **kwargs
+        self, residual: np.ndarray, residual_context: pp.VectorContext, **kwargs
     ) -> ConvergenceStatus:
         """Check for divergence based on the residual.
 
         Parameters:
             residual: Residual to check for divergence.
-            equations: Describes ``residual``.
+            residual_context: Describes ``residual``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
 
-        return super().check(context=equations, value=residual)
+        return super().check(context=residual_context, value=residual)
 
 
 class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
@@ -725,7 +725,7 @@ class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
         self,
         increment: np.ndarray,
         reference_increment: np.ndarray | None,
-        variables: pp.VectorContext,
+        increment_context: pp.VectorContext,
         **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the increment.
@@ -733,14 +733,14 @@ class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
         Parameters:
             increment: Nonlinear increment to check for divergence.
             reference_increment: Reference increment for relative divergence.
-            variables: Describes ``increment``.
+            increment_context: Describes ``increment``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
         return super().check(
-            context=variables, value=increment, reference=reference_increment
+            context=increment_context, value=increment, reference=reference_increment
         )
 
 
@@ -751,7 +751,7 @@ class ResidualBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
         self,
         residual: np.ndarray,
         reference_residual: np.ndarray | None,
-        equations: pp.VectorContext,
+        residual_context: pp.VectorContext,
         **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the residual.
@@ -759,14 +759,14 @@ class ResidualBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
         Parameters:
             residual: Residual to check for divergence.
             reference_residual: Reference residual for relative divergence.
-            equations: Describes ``residual``.
+            residual_context: Describes ``residual``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
         return super().check(
-            context=equations, value=residual, reference=reference_residual
+            context=residual_context, value=residual, reference=reference_residual
         )
 
 
@@ -774,20 +774,20 @@ class IncrementBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
     """Absolute convergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, variables: pp.VectorContext, **kwargs
+        self, increment: np.ndarray, increment_context: pp.VectorContext, **kwargs
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for convergence.
-            variables: Describes ``increment``.
+            increment_context: Describes ``increment``.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
             non-linear iteration and information about the convergence check.
 
         """
-        return super().check(context=variables, value=increment)
+        return super().check(context=increment_context, value=increment)
 
 
 class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
@@ -797,7 +797,7 @@ class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
         self,
         increment: np.ndarray,
         reference_increment: np.ndarray | None,
-        variables: pp.VectorContext,
+        increment_context: pp.VectorContext,
         **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the increment.
@@ -805,7 +805,7 @@ class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
         Parameters:
             increment: Nonlinear increment to check for convergence.
             reference_increment: Reference increment for relative convergence.
-            variables: Describes ``increment``.
+            increment_context: Describes ``increment``.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -813,7 +813,7 @@ class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
 
         """
         return super().check(
-            context=variables, value=increment, reference=reference_increment
+            context=increment_context, value=increment, reference=reference_increment
         )
 
 
@@ -821,20 +821,20 @@ class ResidualBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
     """Absolute convergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, equations: pp.VectorContext, **kwargs
+        self, residual: np.ndarray, residual_context: pp.VectorContext, **kwargs
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the residual.
 
         Parameters:
             residual: Residual to check for convergence.
-            equations: Describes ``residual``.
+            residual_context: Describes ``residual``.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
                 non-linear iteration.
 
         """
-        return super().check(context=equations, value=residual)
+        return super().check(context=residual_context, value=residual)
 
 
 class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
@@ -844,7 +844,7 @@ class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
         self,
         residual: np.ndarray,
         reference_residual: np.ndarray | None,
-        equations: pp.VectorContext,
+        residual_context: pp.VectorContext,
         **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the residual.
@@ -852,7 +852,7 @@ class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
         Parameters:
             residual: Residual to check for convergence.
             reference_residual: Reference residual for relative convergence.
-            equations: Describes ``residual``.
+            residual_context: Describes ``residual``.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -860,7 +860,7 @@ class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
 
         """
         return super().check(
-            context=equations, value=residual, reference=reference_residual
+            context=residual_context, value=residual, reference=reference_residual
         )
 
 
@@ -871,7 +871,7 @@ class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
         self,
         increment: np.ndarray,
         reference_increment: np.ndarray | None,
-        variables: pp.VectorContext,
+        increment_context: pp.VectorContext,
         **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the increment.
@@ -879,7 +879,7 @@ class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
         Parameters:
             increment: Nonlinear increment to check for convergence.
             reference_increment: Reference increment for relative convergence.
-            variables: Describes ``increment``.
+            increment_context: Describes ``increment``.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -887,7 +887,7 @@ class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
 
         """
         return super().check(
-            context=variables, value=increment, reference=reference_increment
+            context=increment_context, value=increment, reference=reference_increment
         )
 
 
@@ -898,7 +898,7 @@ class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
         self,
         residual: np.ndarray,
         reference_residual: np.ndarray | None,
-        equations: pp.VectorContext,
+        residual_context: pp.VectorContext,
         **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the residual.
@@ -906,7 +906,7 @@ class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
         Parameters:
             residual: Residual to check for convergence.
             reference_residual: Reference residual for relative convergence.
-            equations: Describes ``residual``.
+            residual_context: Describes ``residual``.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -914,7 +914,7 @@ class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
 
         """
         return super().check(
-            context=equations, value=residual, reference=reference_residual
+            context=residual_context, value=residual, reference=reference_residual
         )
 
 
@@ -925,7 +925,7 @@ class IncrementBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
         self,
         increment: np.ndarray,
         reference_increment: np.ndarray | None,
-        variables: pp.VectorContext,
+        increment_context: pp.VectorContext,
         **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the increment.
@@ -933,14 +933,14 @@ class IncrementBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
         Parameters:
             increment: Nonlinear increment to check for divergence.
             reference_increment: Reference increment for relative divergence.
-            variables: Describes ``increment``.
+            increment_context: Describes ``increment``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
         return super().check(
-            context=variables, value=increment, reference=reference_increment
+            context=increment_context, value=increment, reference=reference_increment
         )
 
 
@@ -951,7 +951,7 @@ class ResidualBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
         self,
         residual: np.ndarray,
         reference_residual: np.ndarray | None,
-        equations: pp.VectorContext,
+        residual_context: pp.VectorContext,
         **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the residual.
@@ -959,14 +959,14 @@ class ResidualBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
         Parameters:
             residual: Residual to check for divergence.
             reference_residual: Reference residual for relative divergence.
-            equations: Describes ``residual``.
+            residual_context: Describes ``residual``.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
         return super().check(
-            context=equations, value=residual, reference=reference_residual
+            context=residual_context, value=residual, reference=reference_residual
         )
 
 
@@ -1004,8 +1004,8 @@ def check_convergence(
     solution: np.ndarray,
     residual: np.ndarray,
     iteration_index: int,
-    variables: pp.VectorContext,
-    equations: pp.VectorContext,
+    increment_context: pp.VectorContext,
+    residual_context: pp.VectorContext,
 ) -> tuple[
     ConvergenceStatusCollection,
     ConvergenceStatusCollection,
@@ -1022,8 +1022,8 @@ def check_convergence(
         solution: Array of the solution values.
         residual: Array of residual values.
         iteration_index: The current iteration number of a nonlinear solver.
-        variables: Describes ``nonlinear_increment`` and ``solution``.
-        equations: Describes ``residual``.
+        increment_context: Describes ``nonlinear_increment`` and ``solution``.
+        residual_context: Describes ``residual``.
 
     Returns:
         Tuple containing:
@@ -1039,8 +1039,8 @@ def check_convergence(
         reference_increment=solution,
         residual=residual,
         reference_residual=residual,
-        variables=variables,
-        equations=equations,
+        increment_context=increment_context,
+        residual_context=residual_context,
     )
 
     # Check divergence status based on current iteration.
@@ -1050,8 +1050,8 @@ def check_convergence(
         residual=residual,
         reference_residual=residual,
         num_iterations=iteration_index,
-        variables=variables,
-        equations=equations,
+        increment_context=increment_context,
+        residual_context=residual_context,
     )
 
     return convergence_status, divergence_status, convergence_info
