@@ -34,6 +34,8 @@ class MockMDG:
     def subdomains(self) -> list[pp.Grid]:
         return [pp.CartGrid(np.array([1, 1]))]
 
+    comm = pp.Communicator()
+
 
 class MockModel:
     """Mock model to test the progressbars and logging interface in
