@@ -165,6 +165,10 @@ class CourantTimeStepConstraint(TimeStepConstraint):
                 "fluids. Ensure its implementation is correct before using it."
             )
 
+        # The maxima below are taken over the local grids only. Not implemented and not
+        # tested in parallel.
+        model.mdg.comm.assert_sequential("CourantTimeStepConstraint")
+
         dt = float("inf")
         for subdomain in model.mdg.subdomains():
             domains = [subdomain]

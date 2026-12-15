@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1871: Introduced `comm.assert_sequential` and `solver.supports_distributed`.
 PR 1867: Introduced `pp.Communicator`, an abstraction layer for MPI collective work. 
 PR 1866: Introduced new standard boundary face tag: `partition_faces`.
 PR 1865: Grids and MDG get local-to-global mappings attributes.

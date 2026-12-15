@@ -143,6 +143,9 @@ def test_early_stop(num_steps, stop_status):
     model = MagicMock()
     model.time_manager.final_time_reached.return_value = False
     model.time_manager.dt = 1.0
+    # The runner calls a method of the communicator whose name starts with 'assert',
+    # which a MagicMock does not allow: comm.assert_sequential.
+    model.mdg.comm = pp.Communicator()
     time_stepper = MagicMock()
     time_stepper.perform_time_step.return_value = (
         pp.time_stepper.TimeStepperStatusSuccess(time=0, attempts=[])
@@ -157,3 +160,56 @@ def test_early_stop(num_steps, stop_status):
     else:
         assert runner.run() is stop_status
     assert time_stepper.perform_time_step.call_count == num_steps
+
+
+class _Partitioned(pp.Communicator):
+    """Pretends to be one of two processes."""
+
+    @property
+    def size(self) -> int:
+        return 2
+
+
+class _CountingSolver(pp.solvers.NewtonSolver):
+    """A Newton solver that counts how often it is asked to solve, and declares whether
+    it supports partitioned grids."""
+
+    def __init__(self, distributed: bool) -> None:
+        super().__init__(linear_solver=pp.solvers.LinearSolverDirect())
+        self.distributed = distributed
+        self.num_solves = 0
+
+    def supports_distributed(self) -> bool:
+        return self.distributed
+
+    def solve(self, model):
+        self.num_solves += 1
+        return super().solve(model)
+
+
+def _stationary_runner(comm: pp.Communicator, solver: pp.solvers.NonlinearSolverBase):
+    """A runner of a small stationary model, living on the given communicator."""
+    model = pp.SinglePhaseFlow({"times_to_export": []})
+    model.prepare_simulation()
+    model.mdg.comm = comm
+    return pp.ModelRunner(model, {"prepare_simulation": False}, nonlinear_solver=solver)
+
+
+def test_runner_refuses_solver_without_parallel_support():
+    """On a partitioned grid, a solver that does not support it is rejected by name,
+    before anything is solved."""
+    solver = _CountingSolver(distributed=False)
+    with pytest.raises(RuntimeError, match="_CountingSolver does not support parallel"):
+        _stationary_runner(_Partitioned(), solver).run()
+    assert solver.num_solves == 0
+
+
+@pytest.mark.parametrize(
+    "comm, distributed",
+    [(pp.Communicator(), False), (pp.Communicator(), True), (_Partitioned(), True)],
+)
+def test_runner_runs_solver_that_is_allowed(comm, distributed):
+    """A solver runs on one process, or on several if it declares it supports them."""
+    solver = _CountingSolver(distributed)
+    _stationary_runner(comm, solver).run()
+    assert solver.num_solves == 1

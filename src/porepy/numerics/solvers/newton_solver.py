@@ -107,6 +107,17 @@ class NewtonSolver(NonlinearSolverBase):
 
     """
 
+    def supports_distributed(self) -> bool:
+        """The Newton solver works on a partitioned grid if its linear solver does.
+
+        The convergence and divergence criteria and their metrics are expected to be
+        collective, i.e., to reduce over all processes (see
+        :class:`~porepy.grids.communicator.Communicator`). This is not checked: custom
+        criteria that only see local data must not be used in parallel runs.
+
+        """
+        return self.linear_solver.supports_distributed()
+
     def __init__(
         self,
         params: Optional[dict] = None,
