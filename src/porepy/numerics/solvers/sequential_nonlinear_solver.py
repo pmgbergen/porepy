@@ -166,6 +166,10 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
             all_operators=set(model.equation_system.variables),
         )
 
+    def supports_distributed(self) -> bool:
+        """Not implemented and not tested in parallel."""
+        return False
+
     def solve(self, model: pp.PorePyModel) -> NonlinearSolverStatus:
         """Solve the nonlinear system with the sequential iterative scheme."""
         # Collection of results data.

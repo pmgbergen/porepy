@@ -73,6 +73,10 @@ class LineSearchNewtonSolver(NewtonSolver):
     params: dict[str, Any]
     """Solver parameters."""
 
+    def supports_distributed(self) -> bool:
+        """Not implemented and not tested in parallel."""
+        return False
+
     @property
     def min_line_search_weight(self):
         """Minimum weight for the line search weights."""

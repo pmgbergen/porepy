@@ -102,6 +102,15 @@ class NonlinearSolverBase(ABC):
 
     """
 
+    def supports_distributed(self) -> bool:
+        """Whether the solver can solve a model on a partitioned (MPI) grid.
+
+        The default is False: a solver must opt in after making sure that everything it
+        does is collective.
+
+        """
+        return False
+
     @abstractmethod
     def solve(self, model: pp.PorePyModel) -> NonlinearSolverStatus:
         """Solve a nonlinear problem."""

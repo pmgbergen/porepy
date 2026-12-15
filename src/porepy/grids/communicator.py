@@ -10,8 +10,8 @@ runs on a partitioned grid with MPI::
 This module is the serial (dummy) version and knows nothing about MPI. The MPI-aware
 subclass is defined in `pp_solvers`.
 
-All methods except :meth:`Communicator.owned_cells` are assumed collective: in parallel,
-every process must call them, in the same order, or the run hangs.
+Most methods are collective: in parallel, every process must call them, in the same
+order, or the run hangs. The docstring of each method says whether it is collective.
 
 """
 
@@ -43,6 +43,8 @@ class Communicator:
     def _allreduce(self, value: float, op: Literal["sum", "max", "min"]) -> float:
         """Combine one number from every process.
 
+        Collective: all processes must call it, in the same order.
+
         Parameters:
             value: The number of this process.
             op: How to combine.
@@ -56,6 +58,8 @@ class Communicator:
     def owned_cells(self, grid: pp.Grid | pp.MortarGrid) -> np.ndarray:
         """Which cells of a grid belong to this process.
 
+        Not collective: it only uses information of this process.
+
         Parameters:
             grid: A subdomain or interface grid.
 
@@ -65,8 +69,27 @@ class Communicator:
         """
         return np.ones(grid.num_cells, dtype=bool)
 
+    def assert_sequential(self, what: str = "This operation") -> None:
+        """Raise if the grid is partitioned between processes.
+
+        Not collective: the number of processes is the same on all of them, so they all
+        raise or none does.
+
+        Parameters:
+            what: Name of the code that works on a sequential run only, used in the
+                error message.
+
+        Raises:
+            RuntimeError: If :attr:`size` is larger than one.
+
+        """
+        if self.size > 1:
+            raise RuntimeError(f"{what} does not support parallel runs.")
+
     def any(self, flag: bool) -> bool:
         """Whether ``flag`` is true on any process.
+
+        Collective: all processes must call it, in the same order.
 
         Parameters:
             flag: The condition on this process.
@@ -80,6 +103,8 @@ class Communicator:
     def all(self, flag: bool) -> bool:
         """Whether ``flag`` is true on all processes.
 
+        Collective: all processes must call it, in the same order.
+
         Parameters:
             flag: The condition on this process.
 
@@ -91,6 +116,8 @@ class Communicator:
 
     def sum(self, values: np.ndarray | float) -> float:
         """Sum over the whole domain.
+
+        Collective: all processes must call it, in the same order.
 
         Parameters:
             values: Values of this process. Select the owned entries first, e.g. with
@@ -105,6 +132,8 @@ class Communicator:
     def max(self, values: np.ndarray | float) -> float:
         """Maximum over the whole domain.
 
+        Collective: all processes must call it, in the same order.
+
         Parameters:
             values: Values of this process, see :meth:`sum`.
 
@@ -116,6 +145,8 @@ class Communicator:
 
     def min(self, values: np.ndarray | float) -> float:
         """Minimum over the whole domain, see :meth:`max`.
+
+        Collective: all processes must call it, in the same order.
 
         Parameters:
             values: Values of this process, see :meth:`sum`.

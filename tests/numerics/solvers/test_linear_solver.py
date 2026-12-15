@@ -88,3 +88,8 @@ def test_linear_solver_direct_rejects_released_matrix() -> None:
 
     with pytest.raises(ValueError, match="matrix was released"):
         LinearSolverDirect(backend="scipy_sparse").solve_linear_system(linear_system)
+
+
+def test_linear_solvers_do_not_support_distributed_by_default():
+    """A serial solver on a partitioned model would solve each local system alone."""
+    assert not LinearSolverDirect().supports_distributed()
