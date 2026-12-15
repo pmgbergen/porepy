@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1863: Explicitly passing ids to grids. Default not changed.
 PR 1862: Deduplicated grids in `outwards_internal_boundary_normals`, removed redundant method `NewtonSolver.check_convergence`.
 PR 1858: MAINT: Maintenance of geothermal example and its tests.
 PR 1853: MAINT: Bespoke time stepper for geothermal example.

@@ -21,6 +21,7 @@ import scipy.sparse as sps
 import porepy as pp
 from porepy.applications.test_utils.grids import fix_cell_faces
 from porepy.fracs import meshing
+from porepy.grids.mortar_grid import MortarSides
 
 """Simple testing of 1d mortar grid mapping"""
 
@@ -1146,3 +1147,29 @@ def test_pickle_mortar_grid(g):
 
     # Delete the file.
     file_name.unlink()
+
+
+def _mortar_grid(**kwargs) -> pp.MortarGrid:
+    """A 1d mortar grid on one side of a 1d subdomain grid."""
+    sd = pp.CartGrid([2])
+    sd.compute_geometry()
+    return pp.MortarGrid(1, {MortarSides.LEFT_SIDE: sd}, **kwargs)
+
+
+def test_default_ids_come_from_the_counter():
+    """Without an explicit id, consecutive mortar grids get consecutive ids."""
+    first, second = _mortar_grid(), _mortar_grid()
+    assert second.id == first.id + 1
+
+
+def test_explicit_id():
+    """A given id is used as is."""
+    assert _mortar_grid(id=3).id == 3
+
+
+def test_explicit_ids_do_not_advance_the_counter():
+    """A given id does not consume a value of the counter."""
+    before = _mortar_grid().id
+    _mortar_grid(id=100)
+    after = _mortar_grid().id
+    assert after == before + 1
