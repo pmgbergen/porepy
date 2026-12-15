@@ -955,3 +955,35 @@ def test_rejected_iterate_is_not_accepted_as_converged():
     assert isinstance(status, NonlinearSolverStatusFailed)
     assert not status.is_converged()
     assert status.is_failed()
+
+
+class _DistributedLinearSolver(pp.solvers.LinearSolverDirect):
+    """A linear solver declaring that it can solve a partitioned system."""
+
+    def supports_distributed(self) -> bool:
+        return True
+
+
+class _MinimalNonlinearSolver(pp.solvers.NonlinearSolverBase):
+    """A solver implementing only what is abstract."""
+
+    def solve(self, model):
+        raise NotImplementedError
+
+    def get_active_equations(self, model):
+        return []
+
+    def get_active_variables(self, model):
+        return []
+
+
+def test_nonlinear_solver_does_not_support_distributed_by_default():
+    """A solver must opt in: its code is assumed to take decisions from local data."""
+    assert not _MinimalNonlinearSolver().supports_distributed()
+
+
+def test_newton_supports_distributed_if_its_linear_solver_does():
+    direct = pp.solvers.LinearSolverDirect()
+    assert not pp.solvers.NewtonSolver(linear_solver=direct).supports_distributed()
+    newton = pp.solvers.NewtonSolver(linear_solver=_DistributedLinearSolver())
+    assert newton.supports_distributed()
