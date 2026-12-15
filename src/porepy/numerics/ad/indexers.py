@@ -86,7 +86,71 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
         """Number of indices in a vector of multiple operators that corresponds to this
         indexer.
 
+        This is the length of the vector on this process. On a partitioned grid it
+        includes ghost cells, so it is neither the size of the global problem nor the
+        number of unknowns owned here. For those, use ``owned = indexer.owned(comm)``,
+        a boolean mask of the entries owned by this process: ``owned.sum()`` is the
+        number of unknowns owned here, and ``comm.sum(owned.sum())`` is the global
+        number of unknowns (collective). In the sequential case all entries are owned,
+        so both equal :attr:`size`.
+
         """
+
+        self._owned: dict[pp.Communicator, np.ndarray] = {}
+        """Cached results of :meth:`owned`, by communicator.
+        
+        Implementation note: In a typical scenario, there is only a single communicator,
+        but we keep it general here.
+    
+        """
+
+    def owned(self, comm: pp.Communicator) -> np.ndarray:
+        """Which entries of the vector are owned by this process.
+
+        Assumes that the values of each equation or variable on a grid are stored cell
+        by cell, with the same number of values in every cell. The result is computed
+        once per communicator and cached, since the indexer does not change.
+
+        Parameters:
+            comm: The communicator of the grid.
+
+        Raises:
+            NotImplementedError: If the indexer has an operator on a boundary grid and
+                the grid is partitioned (MPI).
+            ValueError: If the number of indices of an operator is not a multiple of the
+                number of cells of its domain, so that they cannot be stored cell by
+                cell.
+
+        Returns:
+            Boolean array of ``shape=(size,)``. It is read-only. All entries are True
+            for a sequential communicator.
+
+        """
+        if comm not in self._owned:
+            owned = np.ones(self.size, dtype=bool)
+            if comm.size > 1:
+                for item, dofs in self.indices.items():
+                    if isinstance(item.domain, pp.BoundaryGrid):
+                        raise NotImplementedError(
+                            f"The owner of the entries of {item.name} on a boundary "
+                            "grid is not defined on a partitioned grid."
+                        )
+                    if dofs.size == 0:
+                        continue  # No cells at all.
+                    # Communicator prudces owned cells on this domain.
+                    cells = comm.owned_cells(item.domain)
+                    # Shape check.
+                    if dofs.size % cells.size != 0:
+                        raise ValueError(
+                            f"{dofs.size} values of {item.name} cannot be stored cell "
+                            f"by cell on a grid of {cells.size} cells."
+                        )
+                    # Repeat the owned cells if the quantity has > 1 DoFs per cell.
+                    owned[dofs] = np.repeat(cells, dofs.size // cells.size)
+            # Make the array read-only to prevent its corruption in the cache.
+            owned.flags.writeable = False
+            self._owned[comm] = owned
+        return self._owned[comm]
 
     def projection_indices(self, operators: list[EquationOrVariableType]) -> np.ndarray:
         """Create a projection index array from the system vector represented
