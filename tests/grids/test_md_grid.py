@@ -591,7 +591,7 @@ def test_communicator_is_sequential_by_default_and_survives_copy():
     on the same communicator."""
     mdg = pp.MixedDimensionalGrid()
     assert type(mdg.comm) is pp.Communicator
-    assert mdg.comm.size == 1
+    assert mdg.comm.size == 1 and mdg.comm.rank == 0
 
     comm = pp.Communicator()
     mdg = pp.MixedDimensionalGrid(comm)
