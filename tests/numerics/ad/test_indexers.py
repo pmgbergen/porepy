@@ -470,3 +470,147 @@ def test_empty_indices(indexer_type: str):
     assert len(grouped["x"]) == 1, "Only the non-empty domain."
     assert list(grouped["x"].keys())[0] == grid_0
     np.testing.assert_array_equal(list(grouped["x"].values())[0], [0, 1])
+
+
+class _SecondHalfOwned(pp.Communicator):
+    """Pretends to be one of two processes, owning the second half of the cells of each
+    grid. The first half is the ghost layer."""
+
+    @property
+    def size(self) -> int:
+        return 2
+
+    def owned_cells(self, grid) -> np.ndarray:
+        return np.arange(grid.num_cells) >= grid.num_cells // 2
+
+
+def _create_indexer_with_dofs_per_cell(
+    indexer_type: str, dofs_per_cell: list[int], reverse: bool = False
+):
+    """Creates a new indexer based on `get_indexer`.
+
+    Assuming that the original indexer from `get_indexer` corresponds to a problem with
+    1 DoF per cell in each Equation/Variable Group, the new indexer has `dofs_per_cell`
+    DoFs per cell in each group.
+
+    If ``reverse``, the indices of each operator are listed in descending order.
+
+    """
+    indices = {}
+    offset = 0
+    for key, per_cell in zip(get_indexer(indexer_type).indices, dofs_per_cell):
+        n = per_cell * key.domain.num_cells
+        dofs = np.arange(offset, offset + n)
+        indices[key] = dofs[::-1] if reverse else dofs
+        offset += n
+    return get_indexer(indexer_type, indices=indices), indices
+
+
+@pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
+def test_owned_in_a_sequential_run(indexer_type: str) -> None:
+    """Every entry is owned. The mask is computed once and cannot be modified."""
+    indexer, _ = _create_indexer_with_dofs_per_cell(indexer_type, [1, 2, 1, 3])
+    # Sequential communicator.
+    serial = pp.Communicator()
+    owned = indexer.owned(serial)
+    # Size should always be the same.
+    assert owned.shape == (indexer.size,)
+    # In the sequential run, all must be True.
+    assert np.all(owned)
+    # Repeated call to owned returns the same array from cache.
+    assert indexer.owned(serial) is owned
+    # The array is marked as read-only.
+    assert not owned.flags.writeable
+
+
+@pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_owned_entries_follow_the_owned_cells(indexer_type: str, reverse: bool) -> None:
+    """Entries are owned if their cell is. Values are stored cell by cell, so each
+    cell owns as many consecutive entries as the operator has values per cell. The
+    number of values per cell differs between operators, and the entries of an operator
+    need not be listed in ascending order."""
+    per_cell = [1, 2, 1, 3]
+    indexer, indices = _create_indexer_with_dofs_per_cell(
+        indexer_type, per_cell, reverse=reverse
+    )
+
+    # Create a "kind of parallel" communicator.
+    comm = _SecondHalfOwned()
+    owned = indexer.owned(comm)
+    # Size should always be the same.
+    assert owned.shape == (indexer.size,)
+
+    # For each equation/variable group, the owned DoFs correspond to owned cells, even
+    # if there are multiple DoFs per cell.
+    for (key, dofs), k in zip(indices.items(), per_cell):
+        cells_owned = comm.owned_cells(key.domain)
+        np.testing.assert_array_equal(owned[dofs], np.repeat(cells_owned, k))
+    # Each operator owns the second half of its cells, and nothing else is owned.
+    expected = sum(
+        k * (key.domain.num_cells - key.domain.num_cells // 2)
+        for key, k in zip(indices, per_cell)
+    )
+    assert owned.sum() == expected
+    # The cached mask is returned for the same communicator, a new one for another.
+    assert indexer.owned(comm) is owned
+    assert indexer.owned(_SecondHalfOwned()) is not owned
+
+
+@pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
+def test_owned_is_not_changed_by_other_indexers(indexer_type: str) -> None:
+    """The mask is a property of the indexer: a restricted indexer has its own."""
+    indexer, indices = _create_indexer_with_dofs_per_cell(indexer_type, [1, 1, 1, 1])
+    keys = list(indices)
+    restricted = indexer.construct_restricted_indexer([keys[1], keys[3]])
+    comm = _SecondHalfOwned()
+    assert indexer.owned(comm).shape == (indexer.size,)
+    assert restricted.owned(comm).shape == (restricted.size,)
+    n1, n3 = keys[1].domain.num_cells, keys[3].domain.num_cells
+    expected = np.concatenate(
+        [np.arange(n) >= n // 2 for n in (n1, n3)],
+    )
+    np.testing.assert_array_equal(restricted.owned(comm), expected)
+
+
+@pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
+def test_owned_rejects_values_that_are_not_stored_cell_by_cell(
+    indexer_type: str,
+) -> None:
+    """Entries that cannot be split into cells have no owner, so this is an error,
+    but only on a partitioned grid, where it matters."""
+    indexer, indices = _create_indexer_with_dofs_per_cell(indexer_type, [1, 1, 1, 1])
+    key = list(indices)[0]  # A grid of 3 cells.
+    bad_indices = dict(indices)
+    bad_indices[key] = np.arange(4)  # Cannot be split into 3 cells.
+    bad = get_indexer(indexer_type, indices=bad_indices)
+
+    assert np.all(bad.owned(pp.Communicator()))
+    with pytest.raises(ValueError, match="cell by cell"):
+        bad.owned(_SecondHalfOwned())
+
+
+@pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
+def test_owned_of_operators_without_entries(indexer_type: str) -> None:
+    """An operator without entries owns nothing and does not fail, also if the entries
+    of the other operators follow it."""
+    indexer, indices = _create_indexer_with_dofs_per_cell(indexer_type, [1, 1, 1, 1])
+    keys = list(indices)
+    # Remove the entries of the second operator, and shift those after it.
+    shift = indices[keys[1]].size
+    indices[keys[1]] = np.zeros(0, dtype=int)
+    for later in keys[2:]:
+        indices[later] = indices[later] - shift
+    indexer = get_indexer(indexer_type, indices=indices)
+
+    owned = indexer.owned(_SecondHalfOwned())
+    assert owned.shape == (indexer.size,)
+    # The count of dofs except the key we removed.
+    expected = np.concatenate(
+        [
+            np.arange(k.domain.num_cells) >= k.domain.num_cells // 2
+            for k in keys
+            if k != keys[1]
+        ]
+    )
+    np.testing.assert_array_equal(owned, expected)
