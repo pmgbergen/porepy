@@ -758,20 +758,25 @@ def _define_tags(g: pp.Grid, num_cell_layers: int) -> dict[str, np.ndarray]:
     fracture_face_tag = np.empty(0, dtype=bool)
     tip_face_tag = np.empty(0, dtype=bool)
     boundary_face_tag = np.empty(0, dtype=bool)
+    partition_face_tag = np.empty(0, dtype=bool)
     for _ in range(num_cell_layers):
         fracture_face_tag = np.hstack((fracture_face_tag, g.tags["fracture_faces"]))
         tip_face_tag = np.hstack((tip_face_tag, g.tags["tip_faces"]))
         boundary_face_tag = np.hstack(
             (boundary_face_tag, g.tags["domain_boundary_faces"])
         )
+        partition_face_tag = np.hstack((partition_face_tag, g.tags["partition_faces"]))
 
     ## Next the horizontal faces.
-    # The horizontal faces are all non-fracture, non-tip
+    # The horizontal faces are all non-fracture, non-tip, non-partition
     fracture_face_tag = np.hstack(
         (fracture_face_tag, np.zeros(nc_old * (num_cell_layers + 1), dtype=bool))
     )
     tip_face_tag = np.hstack(
         (tip_face_tag, np.zeros(nc_old * (num_cell_layers + 1), dtype=bool))
+    )
+    partition_face_tag = np.hstack(
+        (partition_face_tag, np.zeros(nc_old * (num_cell_layers + 1), dtype=bool))
     )
 
     # The bottom and top layer of horizontal faces are on the boundary, the rest is not
@@ -790,6 +795,7 @@ def _define_tags(g: pp.Grid, num_cell_layers: int) -> dict[str, np.ndarray]:
         "fracture_faces": fracture_face_tag,
         "tip_faces": tip_face_tag,
         "domain_boundary_faces": boundary_face_tag,
+        "partition_faces": partition_face_tag,
         "fracture_nodes": fracture_node_tag,
         "tip_nodes": tip_node_tag,
         "domain_boundary_nodes": domain_boundary_node_tag,

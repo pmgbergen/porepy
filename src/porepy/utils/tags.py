@@ -36,9 +36,12 @@ def append_tags(tags, keys, appendices):
 
 def standard_face_tags():
     """
-    Returns the three standard face tag keys.
+    Returns the standard face tag keys.
+
+    The tag ``partition_faces`` marks faces where a local grid (in the MPI sense) was
+    cut from a partitioned global grid. It is all False in a sequential run.
     """
-    return ["fracture_faces", "tip_faces", "domain_boundary_faces"]
+    return ["fracture_faces", "tip_faces", "domain_boundary_faces", "partition_faces"]
 
 
 def standard_node_tags():
@@ -53,7 +56,7 @@ def all_tags(parent, ft):
     Return a logical array indicate which of the parent objects are
     tagged with any of the standard object tags.
     """
-    return np.logical_or(np.logical_or(parent[ft[0]], parent[ft[1]]), parent[ft[2]])
+    return np.logical_or.reduce([parent[key] for key in ft])
 
 
 def all_face_tags(parent):
