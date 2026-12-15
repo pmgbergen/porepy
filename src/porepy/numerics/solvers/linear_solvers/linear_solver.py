@@ -134,6 +134,15 @@ class LinearSolverBase(ABC):
 
     """
 
+    def supports_distributed(self) -> bool:
+        """Whether the solver can solve a linear system on a partitioned (MPI) grid.
+
+        The default is False: a solver must opt in after making sure that everything it
+        does is collective.
+
+        """
+        return False
+
     def initialize_with_model(self, model: pp.PorePyModel) -> None:
         """Initialize model-dependent solver state.
 

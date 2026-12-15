@@ -107,3 +107,16 @@ def test_owned_cells_select_values_to_reduce(grid):
     assert comm.sum(values[owned]) == 70
     # Without the selection, the ghost values would be counted.
     assert comm.sum(values) == 73
+
+
+def test_assert_sequential_is_silent_in_a_sequential_run():
+    pp.Communicator().assert_sequential()
+    pp.Communicator().assert_sequential("Anything")
+
+
+def test_assert_sequential_raises_in_a_parallel_run():
+    """The error names the code that is not parallel, or says "This operation"."""
+    with pytest.raises(RuntimeError, match="Foo does not support parallel runs"):
+        _TwoProcesses().assert_sequential("Foo")
+    with pytest.raises(RuntimeError, match="This operation does not support"):
+        _TwoProcesses().assert_sequential()

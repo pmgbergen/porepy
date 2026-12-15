@@ -132,6 +132,9 @@ class Exporter:
                 "Exporter only supports subdomain and mixed-dimensional grids."
             )
 
+        # The exporter is not meant to use in a parallel (MPI) run.
+        self._mdg.comm.assert_sequential("Exporter")
+
         # Store target location for storing vtu and pvd files.
         self._file_name: Path = Path(file_name)
         """Prefix for output files."""
