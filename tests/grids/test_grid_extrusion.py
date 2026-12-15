@@ -570,6 +570,25 @@ def test_dimension_of_extruded_grid(g, target_dim):
     assert gn.dim == target_dim
 
 
+def test_extrusion_of_partition_faces():
+    """The vertical faces of an extruded grid are partition faces if the original face
+    is, in every layer. The horizontal faces are not."""
+    g = pp.CartGrid([2, 1])
+    g.compute_geometry()
+    partition = np.zeros(g.num_faces, dtype=bool)
+    # Mark all the non-boundary faces as the partition faces.
+    partition[np.setdiff1d(np.arange(g.num_faces), g.get_all_boundary_faces())] = True
+    g.tags["partition_faces"] = partition
+
+    num_layers = 3
+    gn, *_ = pp.grid_extrusion.extrude_grid(g, np.arange(num_layers + 1))
+
+    # The vertical faces come first, one block per layer.
+    expected = np.zeros(gn.num_faces, dtype=bool)
+    expected[: num_layers * g.num_faces] = np.tile(partition, num_layers)
+    assert np.array_equal(gn.tags["partition_faces"], expected)
+
+
 def test_3D_grid_cannot_be_extruded():
     g = pp.CartGrid([1, 1, 1])
     z = np.arange(2)

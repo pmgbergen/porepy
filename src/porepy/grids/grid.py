@@ -940,20 +940,17 @@ class Grid:
         Returns:
             An array with ``shape=(num_boundary_faces,)`` containing the indices of
             all faces tagged as either fractures, domain boundary or tip. The faces
-            tagged as ``'partition_faces'`` are included, if the tag is present.
+            tagged as ``'partition_faces'`` are included.
 
         Note:
             The tag ``'partition_faces'`` marks faces where a local grid was cut from a
             partitioned global grid. Such a face belongs to one cell of the local grid
             and is not a boundary of the global domain, but discretizations must close
             their local systems there by a boundary condition, like on any other
-            boundary face. The tag is not set by PorePy itself.
+            boundary face. The tag is all False unless it is set for a local grid.
 
         """
-        is_boundary = tags.all_face_tags(self.tags)
-        if "partition_faces" in self.tags:
-            is_boundary = np.logical_or(is_boundary, self.tags["partition_faces"])
-        return self._indices(is_boundary)
+        return self._indices(tags.all_face_tags(self.tags))
 
     def get_all_boundary_nodes(self) -> np.ndarray:
         """
