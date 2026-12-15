@@ -172,6 +172,54 @@ def test_exported_times_consistency_with_files(
     np.testing.assert_allclose(sorted(timesteps), times_data["time"], equal_nan=False)
 
 
+class _FakeOperator:
+    """Minimal stand-in for an Ad operator: holds a value, supports division."""
+
+    def __init__(self, value):
+        self.value = np.asarray(value, dtype=float)
+
+    def __truediv__(self, other):
+        return _FakeOperator(self.value / other.value)
+
+
+class _FakeEquationSystem:
+    @staticmethod
+    def evaluate(operator):
+        return operator.value
+
+
+def _make_darcy_flux_model(
+    mdg, face_fluxes, fractional_flow=False, phase_mobility=1.0, total_mobility=1.0
+):
+    """Model stub providing what ``interpolate_darcy_flux`` needs."""
+
+    class Model(ExportingCellDarcyFlux):
+        equation_system = _FakeEquationSystem()
+        params = {"fractional_flow": fractional_flow}
+        fluid = type("Fluid", (), {"reference_phase": None})()
+
+        def __init__(self):
+            self.mdg = mdg
+
+        def darcy_flux(self, subdomains):
+            assert subdomains == mdg.subdomains()
+            return _FakeOperator(face_fluxes)
+
+        def phase_mobility(self, phase, domains):
+            return _FakeOperator(phase_mobility)
+
+        def total_element_mass_mobility(self, domains):
+            return _FakeOperator(total_mobility)
+
+    return Model()
+
+
+def _single_grid_mdg(domain):
+    mdg = pp.MixedDimensionalGrid()
+    mdg.add_subdomains(domain)
+    return mdg
+
+
 @pytest.mark.parametrize(
     "shape, expected_flux",
     [
@@ -184,28 +232,13 @@ def test_interpolate_darcy_flux(shape, expected_flux):
     """Recover a constant cell flux and its magnitude from exact face fluxes."""
     domain = pp.CartGrid(shape)
     domain.compute_geometry()
-
-    mdg = pp.MixedDimensionalGrid()
-    mdg.add_subdomains(domain)
+    mdg = _single_grid_mdg(domain)
 
     expected_flux = np.asarray(expected_flux)
     face_fluxes = expected_flux @ domain.face_normals[: domain.dim]
 
-    class FaceFlux:
-        def value(self, equation_system):
-            return face_fluxes
-
-    class Model(ExportingCellDarcyFlux):
-        equation_system = object()
-
-        def __init__(self):
-            self.mdg = mdg
-
-        def darcy_flux(self, subdomains):
-            assert subdomains == mdg.subdomains()
-            return FaceFlux()
-
-    returned_domain, cell_fluxes, flux_magnitude = Model().interpolate_darcy_flux()
+    model = _make_darcy_flux_model(mdg, face_fluxes)
+    returned_domain, cell_fluxes, flux_magnitude = model.interpolate_darcy_flux()
 
     expected_cell_fluxes = np.tile(expected_flux[:, None], domain.num_cells)
     assert returned_domain is domain
@@ -213,6 +246,91 @@ def test_interpolate_darcy_flux(shape, expected_flux):
     assert flux_magnitude.shape == (domain.num_cells,)
     assert np.allclose(cell_fluxes, expected_cell_fluxes)
     assert np.allclose(flux_magnitude, np.linalg.norm(expected_flux))
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [
+        pp.CartGrid([3, 2, 2]),
+        pp.StructuredTriangleGrid([3, 3]),
+        pp.StructuredTetrahedralGrid([2, 2, 2]),
+    ],
+    ids=["cart3d", "triangle2d", "tetrahedral3d"],
+)
+def test_reconstruct_cell_vectors_matches_per_cell_least_squares(grid):
+    """The vectorized reconstruction equals a per-cell ``lstsq`` on arbitrary fluxes.
+
+    Random face fluxes are generally not divergence-free, which also covers the
+    overdetermined (simplex) case.
+
+    """
+    grid.compute_geometry()
+    face_fluxes = np.random.default_rng(0).normal(size=grid.num_faces)
+
+    cell_faces = grid.cell_faces.tocsc()
+    expected = np.zeros((grid.dim, grid.num_cells))
+    for c in range(grid.num_cells):
+        sl = slice(cell_faces.indptr[c], cell_faces.indptr[c + 1])
+        faces, signs = cell_faces.indices[sl], cell_faces.data[sl]
+        normals = grid.face_normals[: grid.dim, faces] * signs
+        expected[:, c], *_ = np.linalg.lstsq(
+            normals.T, face_fluxes[faces] * signs, rcond=None
+        )
+
+    actual = ExportingCellDarcyFlux._reconstruct_cell_vectors(grid, face_fluxes)
+
+    assert actual.shape == expected.shape
+    np.testing.assert_allclose(actual, expected, atol=1e-12)
+
+
+@pytest.mark.parametrize("fractional_flow", [False, True])
+@pytest.mark.parametrize("cellwise", [False, True])
+def test_interpolate_darcy_flux_is_volumetric(fractional_flow, cellwise):
+    """The exported velocity is volumetric, with and without fractional flow.
+
+    Without fractional flow, the model's Darcy flux is ``K grad(p)``, and the
+    velocity is that times the phase mobility. With fractional flow, the total mass
+    mobility ``M`` is part of the permeability, so the Darcy flux is ``M K grad(p)``;
+    ``M`` must then be divided out. Both must give the same velocity.
+
+    """
+    domain = pp.CartGrid([2, 2, 2])
+    domain.compute_geometry()
+    mdg = _single_grid_mdg(domain)
+
+    # ``K grad(p)``, constant in space.
+    base_flux = np.array([2.0, -3.0, 4.0])
+    if cellwise:
+        rng = np.random.default_rng(1)
+        phase_mobility = rng.uniform(1.0, 2.0, domain.num_cells)
+        total_mobility = rng.uniform(3.0, 5.0, domain.num_cells)
+    else:
+        phase_mobility, total_mobility = 5.0, 7.0
+
+    # In the fractional flow case, the face fluxes contain M. Since M is not
+    # constant in the cellwise case, only the cell-wise conversion is tested there,
+    # and the face fluxes are kept equal to ``K grad(p)``; the division by M is then
+    # expected on top of the multiplication by the phase mobility.
+    face_fluxes = base_flux @ domain.face_normals[: domain.dim]
+    if fractional_flow and not cellwise:
+        face_fluxes = total_mobility * face_fluxes
+
+    model = _make_darcy_flux_model(
+        mdg,
+        face_fluxes,
+        fractional_flow=fractional_flow,
+        phase_mobility=phase_mobility,
+        total_mobility=total_mobility,
+    )
+    _, cell_fluxes, magnitude = model.interpolate_darcy_flux()
+
+    scale = np.asarray(phase_mobility, dtype=float)
+    if fractional_flow and cellwise:
+        scale = scale / total_mobility
+    expected = base_flux[:, None] * np.broadcast_to(scale, domain.num_cells)
+
+    np.testing.assert_allclose(cell_fluxes, expected)
+    np.testing.assert_allclose(magnitude, np.linalg.norm(expected, axis=0))
 
 
 class TestComputeSlipTendency:

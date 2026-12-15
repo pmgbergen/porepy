@@ -816,47 +816,101 @@ class ExportingDataForMineralDissolution:
 
 
 class ExportingCellDarcyFlux:
+    @staticmethod
+    def _reconstruct_cell_vectors(
+        domain: pp.Grid, face_fluxes: np.ndarray
+    ) -> np.ndarray:
+        """Least-squares reconstruction of a cell-wise vector from face fluxes.
+
+        For each cell, solves ``N.T @ q = f`` in the least-squares sense, where the rows
+        of ``N.T`` are the outward, area-weighted face normals of the cell and ``f`` are
+        the corresponding outward face fluxes. This is done for all cells at once via
+        the per-cell normal equations ``(N @ N.T) q = N @ f``, using a pseudo-inverse
+        (minimum-norm solution, as ``np.linalg.lstsq``) for rank-deficient cells.
+
+        Parameters:
+            domain: Grid on which the face fluxes are defined.
+            face_fluxes: Face-wise fluxes, one per face of ``domain``.
+
+        Returns:
+            Array of shape ``(domain.dim, domain.num_cells)`` with the cell vectors.
+
+        """
+        dim = domain.dim
+        num_cells = domain.num_cells
+
+        # cell_faces is easier to access in CSC format: columns are cells, with the
+        # faces of each cell in ``indices`` and the orientation signs in ``data``.
+        cell_faces = domain.cell_faces.tocsc()
+        faces = cell_faces.indices
+        signs = cell_faces.data
+        cells = np.repeat(np.arange(num_cells), np.diff(cell_faces.indptr))
+
+        # Outward normals (integrated, i.e. normal * face area) and outward fluxes, one
+        # entry per (cell, face) pair.
+        normals = domain.face_normals[:dim, faces] * signs
+        fluxes = face_fluxes[faces] * signs
+
+        # Accumulate the normal equations per cell: A = sum n n.T, b = sum f n.
+        lhs = np.zeros((num_cells, dim, dim), dtype=float)
+        rhs = np.zeros((num_cells, dim), dtype=float)
+        for i in range(dim):
+            rhs[:, i] = np.bincount(
+                cells, weights=fluxes * normals[i], minlength=num_cells
+            )
+            for j in range(dim):
+                lhs[:, i, j] = np.bincount(
+                    cells, weights=normals[i] * normals[j], minlength=num_cells
+                )
+
+        q = np.linalg.pinv(lhs) @ rhs[..., None]
+        return q[..., 0].T
+
     def interpolate_darcy_flux(self):
-        """Reconstruct cell-centered Darcy velocity from face Darcy fluxes."""
+        """Reconstruct the cell-centered volumetric Darcy velocity [m/s].
+
+        The face-wise ``darcy_flux`` of the model is not a volumetric flux in general:
+
+        - If ``params["fractional_flow"]`` is False, ``darcy_flux`` is :math:`K \\nabla
+          p` (without any mobility). The volumetric velocity is obtained by
+          multiplying with the phase mobility :math:`1/\\mu`.
+        - If ``params["fractional_flow"]`` is True, the total (element) mass mobility
+          is part of the permeability entering the Darcy flux discretization, i.e.
+          ``darcy_flux`` is :math:`M K \\nabla p` with :math:`M` =
+          ``total_element_mass_mobility``. The volumetric velocity is then obtained by
+          multiplying with the phase mobility and dividing by :math:`M`.
+
+        The conversion is applied cell-wise on the reconstructed cell vectors. It is
+        therefore an approximation of the face-wise conversion, since the mobility
+        entering a face flux is an average of the neighbouring cells.
+
+        Returns:
+            The highest-dimensional subdomain, the cell-wise velocity vectors of shape
+            ``(domain.dim, domain.num_cells)``, and their magnitude.
+
+        """
 
         # Use the highest-dimensional subdomain.
         # For a 3D matrix grid, this should be the 3D domain.
         domain = max(self.mdg.subdomains(), key=lambda sd: sd.dim)
-        dim = domain.dim
 
         face_fluxes = self.equation_system.evaluate(
             self.darcy_flux(self.mdg.subdomains())
         )
         face_fluxes = np.asarray(face_fluxes).ravel()
 
-        cell_fluxes = np.zeros((dim, domain.num_cells), dtype=float)
+        cell_fluxes = self._reconstruct_cell_vectors(domain, face_fluxes)
 
-        # cell_faces is easier to access in CSC format: faces of each cell
-        cell_faces = domain.cell_faces.tocsc()
+        # Convert to a volumetric velocity. The reference phase is the only fluid
+        # phase in the single-phase models for which the mass mobility is defined.
+        mobility_op = self.phase_mobility(self.fluid.reference_phase, [domain])
+        if self.params.get("fractional_flow", False):
+            mobility_op = mobility_op / self.total_element_mass_mobility([domain])
+        scale = np.asarray(self.equation_system.evaluate(mobility_op), dtype=float)
+        # Scalar results (e.g. constant viscosity) are broadcast to all cells.
+        cell_fluxes = cell_fluxes * np.broadcast_to(scale.ravel(), (domain.num_cells,))
 
-        for cell in range(domain.num_cells):
-            start = cell_faces.indptr[cell]
-            end = cell_faces.indptr[cell + 1]
 
-            faces = cell_faces.indices[start:end]
-            signs = cell_faces.data[start:end]
-
-            # Outward normals for this cell.
-            # face_normals are integrated normals, i.e. normal * face area.
-            normals = domain.face_normals[:dim, faces] * signs
-
-            # Outward fluxes for this cell.
-            fluxes = face_fluxes[faces] * signs
-
-            # Solve normals.T @ q_cell ≈ fluxes
-            # Shape:
-            # normals.T: (num_faces_of_cell, dim)
-            # fluxes:    (num_faces_of_cell,)
-            q_cell, *_ = np.linalg.lstsq(normals.T, fluxes, rcond=None)
-
-            cell_fluxes[:, cell] = q_cell
-
-        
         darcy_flux_magnitude = np.linalg.norm(cell_fluxes, axis=0)
 
         return domain, cell_fluxes, darcy_flux_magnitude

@@ -3542,14 +3542,18 @@ class ReactionRatesKineticFromExperimentLimitedInventory:
                     xi0_Lif_safe = np.where(xi0_Lif > 0.0, xi0_Lif, 4.88e-4)
                     # Wrap numpy arrays as AD operators; otherwise ndarray * Operator
                     # is evaluated elementwise by numpy and yields an object array.
-                    s_Li0_bulk_ad = pp.ad.DenseArray(s_Li0_bulk)
-                    xi0_Lif_safe_ad = pp.ad.DenseArray(xi0_Lif_safe)
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    s_Li0_bulk_ad = pp.ad.DenseArray(
+                        s_Li0_bulk, source=mask_space, target=mask_space
+                    )
+                    xi0_Lif_safe_ad = pp.ad.DenseArray(
+                        xi0_Lif_safe, source=mask_space, target=mask_space
+                    )
                     driving_force = f_max(
                         pp.ad.Scalar(0.0),
                         s_Li_bulk - s_Li0_bulk_ad * xi_Lif / xi0_Lif_safe_ad,
                     )
                     # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
-                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
                     mineral_mask = pp.ad.DenseArray(
                         (s_Li0_bulk > 0.0).astype(float),
                         "mineral_mask",
@@ -3726,14 +3730,18 @@ class ReactionRatesKineticFromExperimentLimitedInventoryWithDissolutionModel(Rea
                     xi0_Lif_safe = np.where(xi0_Lif > 0.0, xi0_Lif, 4.88e-4)
                     # Wrap numpy arrays as AD operators; otherwise ndarray * Operator
                     # is evaluated elementwise by numpy and yields an object array.
-                    s_Li0_bulk_ad = pp.ad.DenseArray(s_Li0_bulk)
-                    xi0_Lif_safe_ad = pp.ad.DenseArray(xi0_Lif_safe)
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    s_Li0_bulk_ad = pp.ad.DenseArray(
+                        s_Li0_bulk, source=mask_space, target=mask_space
+                    )
+                    xi0_Lif_safe_ad = pp.ad.DenseArray(
+                        xi0_Lif_safe, source=mask_space, target=mask_space
+                    )
                     driving_force = f_max(
                         pp.ad.Scalar(0.0),
-                        1.0 -  xi_Lif / xi0_Lif_safe_ad,
+                        pp.ad.Scalar(1.0) - xi_Lif / xi0_Lif_safe_ad,
                     )
                     # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
-                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
                     mineral_mask = pp.ad.DenseArray(
                         (s_Li0_bulk > 0.0).astype(float),
                         "mineral_mask",
@@ -3856,15 +3864,19 @@ class ReactionRatesKineticFromExperimentBookkeeping(ReactionRatesKineticFromExpe
                     xi0_Xf_safe = np.where(xi0_Xf > 0.0, xi0_Xf, 4.93e-4)
                     # Wrap numpy arrays as AD operators; otherwise ndarray * Operator
                     # is evaluated elementwise by numpy and yields an object array.
-                    xi0_Lif_safe_ad = pp.ad.DenseArray(xi0_Lif_safe)
-                    xi0_Xf_safe_ad = pp.ad.DenseArray(xi0_Xf_safe)
+                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
+                    xi0_Lif_safe_ad = pp.ad.DenseArray(
+                        xi0_Lif_safe, source=mask_space, target=mask_space
+                    )
+                    xi0_Xf_safe_ad = pp.ad.DenseArray(
+                        xi0_Xf_safe, source=mask_space, target=mask_space
+                    )
                     omega0=xi0_Lif_safe_ad * xi0_Xf_safe_ad
                     driving_force = f_max(
                         pp.ad.Scalar(0.0),
-                        1.0 -  xi_Lif*xi_Xf / omega0,
+                        pp.ad.Scalar(1.0) - xi_Lif * xi_Xf / omega0,
                     )
                     # Ad operators cannot be combined with raw arrays: wrap the constant arrays.
-                    mask_space = pp.ad.OperatorSpace.from_domains(domains)
                     mineral_mask = pp.ad.DenseArray(
                         (s_Li0_bulk > 0.0).astype(float),
                         "mineral_mask",
