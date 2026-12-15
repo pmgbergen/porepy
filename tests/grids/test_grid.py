@@ -1292,17 +1292,63 @@ def test_explicit_id_of_general_grid():
     assert general.id == 7
 
 
-def test_copy_keeps_global_index_maps():
-    """A copy of a grid carries the same maps, and does not share the arrays."""
+@pytest.mark.parametrize("make_grid", _grid_constructors())
+def test_global_index_maps_given_to_constructor_are_stored(make_grid):
+    """The maps passed to the constructor are stored on the grid.
+
+    A point grid has no faces and nodes, so its face and node maps are empty.
+
+    """
+    template = make_grid()
+    is_point = template.dim == 0
+    cells = np.arange(template.num_cells) + 4
+    owner = np.arange(template.num_cells) % 2
+    faces = np.arange(template.num_faces) + 7
+    nodes = np.arange(template.num_nodes) + 7
+    maps = dict(cell_l2g=cells, cell_owner=owner)
+    if not is_point:
+        maps.update(face_l2g=faces, node_l2g=nodes)
+
+    sd = make_grid(**maps)
+
+    assert np.all(sd.cell_l2g == cells) and np.all(sd.cell_owner == owner)
+    if is_point:
+        assert sd.face_l2g.size == 0 and sd.node_l2g.size == 0
+    else:
+        assert np.all(sd.face_l2g == faces) and np.all(sd.node_l2g == nodes)
+
+
+def test_global_index_maps_given_to_base_class_constructor_are_stored():
+    """The base class takes the same maps."""
     sd = pp.CartGrid([2])
-    sd.cell_l2g, sd.cell_owner = np.array([4, 5]), np.array([0, 1])
-    sd.face_l2g, sd.node_l2g = np.array([7, 8, 9]), np.array([7, 8, 9])
+    cells, owner = np.array([4, 5]), np.array([0, 1])
+    faces, nodes = np.array([7, 8, 9]), np.array([7, 8, 9])
+    general = pp.Grid(
+        sd.dim,
+        sd.nodes,
+        sd.face_nodes,
+        sd.cell_faces,
+        "general",
+        cell_l2g=cells,
+        cell_owner=owner,
+        face_l2g=faces,
+        node_l2g=nodes,
+    )
+    assert np.all(general.cell_l2g == cells) and np.all(general.cell_owner == owner)
+    assert np.all(general.face_l2g == faces) and np.all(general.node_l2g == nodes)
+
+
+@pytest.mark.parametrize("make_grid", _grid_constructors())
+def test_copy_keeps_global_index_maps(make_grid):
+    """A copy of a grid carries the same maps, and does not share the arrays."""
+    sd = make_grid()
+    assert sd.copy().cell_l2g is None
+
+    sd.cell_l2g, sd.cell_owner = np.arange(sd.num_cells), np.zeros(sd.num_cells, int)
+    sd.face_l2g, sd.node_l2g = np.arange(sd.num_faces), np.arange(sd.num_nodes)
     copied = sd.copy()
     assert np.all(copied.cell_l2g == sd.cell_l2g)
     assert np.all(copied.cell_owner == sd.cell_owner)
     assert np.all(copied.face_l2g == sd.face_l2g)
     assert np.all(copied.node_l2g == sd.node_l2g)
     assert copied.cell_l2g is not sd.cell_l2g
-
-    # If cell_l2g is not given, it is also None in the copy.
-    assert pp.CartGrid([2]).copy().cell_l2g is None
