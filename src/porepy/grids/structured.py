@@ -43,6 +43,18 @@ class TensorGrid(Grid):
         id: ``default=None``
 
             Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        cell_owner: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        face_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        node_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
 
     """
 
@@ -53,6 +65,10 @@ class TensorGrid(Grid):
         z: Optional[np.ndarray] = None,
         name: Optional[str] = None,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         if name is None:
             name = "TensorGrid"
@@ -63,15 +79,48 @@ class TensorGrid(Grid):
         if y is None:
             nodes, face_nodes, cell_faces = self._create_1d_grid(x)
             self.cart_dims = np.array([x.size - 1])
-            super().__init__(1, nodes, face_nodes, cell_faces, name, id=id)
+            super().__init__(
+                1,
+                nodes,
+                face_nodes,
+                cell_faces,
+                name,
+                id=id,
+                cell_l2g=cell_l2g,
+                cell_owner=cell_owner,
+                face_l2g=face_l2g,
+                node_l2g=node_l2g,
+            )
         elif z is None:
             nodes, face_nodes, cell_faces = self._create_2d_grid(x, y)
             self.cart_dims = np.array([x.size, y.size]) - 1
-            super().__init__(2, nodes, face_nodes, cell_faces, name, id=id)
+            super().__init__(
+                2,
+                nodes,
+                face_nodes,
+                cell_faces,
+                name,
+                id=id,
+                cell_l2g=cell_l2g,
+                cell_owner=cell_owner,
+                face_l2g=face_l2g,
+                node_l2g=node_l2g,
+            )
         else:
             nodes, face_nodes, cell_faces = self._create_3d_grid(x, y, z)
             self.cart_dims = np.array([x.size, y.size, z.size]) - 1
-            super().__init__(3, nodes, face_nodes, cell_faces, name, id=id)
+            super().__init__(
+                3,
+                nodes,
+                face_nodes,
+                cell_faces,
+                name,
+                id=id,
+                cell_l2g=cell_l2g,
+                cell_owner=cell_owner,
+                face_l2g=face_l2g,
+                node_l2g=node_l2g,
+            )
 
     def _create_1d_grid(
         self, nodes_x: np.ndarray
@@ -372,6 +421,18 @@ class CartGrid(TensorGrid):
         id: ``default=None``
 
             Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        cell_owner: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        face_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        node_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
 
     """
 
@@ -380,6 +441,10 @@ class CartGrid(TensorGrid):
         nx: np.ndarray,
         physdims: Optional[Union[np.ndarray, dict[str, float]]] = None,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         dims = np.asarray(nx).shape
         xmin, ymin, zmin = 0.0, 0.0, 0.0
@@ -405,19 +470,54 @@ class CartGrid(TensorGrid):
         # TensorGrid constructor
         if len(dims) == 0:
             nodes_x = xmin + np.linspace(0, physdims, nx + 1)
-            super().__init__(nodes_x.T, name=name, id=id)
+            super().__init__(
+                nodes_x.T,
+                name=name,
+                id=id,
+                cell_l2g=cell_l2g,
+                cell_owner=cell_owner,
+                face_l2g=face_l2g,
+                node_l2g=node_l2g,
+            )
         elif dims[0] == 1:
             nodes_x = np.linspace(0, physdims, nx[0] + 1).ravel()
-            super().__init__(nodes_x, name=name, id=id)
+            super().__init__(
+                nodes_x,
+                name=name,
+                id=id,
+                cell_l2g=cell_l2g,
+                cell_owner=cell_owner,
+                face_l2g=face_l2g,
+                node_l2g=node_l2g,
+            )
         elif dims[0] == 2:
             nodes_x = xmin + np.linspace(0, physdims[0], nx[0] + 1)
             nodes_y = ymin + np.linspace(0, physdims[1], nx[1] + 1)
-            super().__init__(nodes_x, nodes_y, name=name, id=id)
+            super().__init__(
+                nodes_x,
+                nodes_y,
+                name=name,
+                id=id,
+                cell_l2g=cell_l2g,
+                cell_owner=cell_owner,
+                face_l2g=face_l2g,
+                node_l2g=node_l2g,
+            )
         elif dims[0] == 3:
             nodes_x = xmin + np.linspace(0, physdims[0], nx[0] + 1)
             nodes_y = ymin + np.linspace(0, physdims[1], nx[1] + 1)
             nodes_z = zmin + np.linspace(0, physdims[2], nx[2] + 1)
-            super().__init__(nodes_x, nodes_y, nodes_z, name=name, id=id)
+            super().__init__(
+                nodes_x,
+                nodes_y,
+                nodes_z,
+                name=name,
+                id=id,
+                cell_l2g=cell_l2g,
+                cell_owner=cell_owner,
+                face_l2g=face_l2g,
+                node_l2g=node_l2g,
+            )
         else:
             raise ValueError(
                 "Cartesian grid only implemented for up to three \
