@@ -78,13 +78,24 @@ def test_reductions_combine_with_the_other_processes():
     assert comm.min(values) == 1  # The smallest of 1, 2 and 10.
     assert comm.calls == ["sum", "max", "min"]
     # No values here: the other process decides.
+    assert comm.sum(np.zeros(0)) == 10
     assert comm.max(np.zeros(0)) == 10
     assert comm.min(np.zeros(0)) == 10
 
 
-@pytest.mark.parametrize("local, other, expected", [(0, 0, False), (1, 0, True)])
+@pytest.mark.parametrize(
+    "local, other, expected", [(0, 0, False), (1, 0, True), (0, 1, True), (1, 1, True)]
+)
 def test_any_is_true_if_one_process_says_so(local, other, expected):
     assert _TwoProcesses(other=other).any(bool(local)) is expected
+
+
+@pytest.mark.parametrize(
+    "local, other, expected",
+    [(0, 0, False), (1, 0, False), (0, 1, False), (1, 1, True)],
+)
+def test_all_is_true_if_both_process_says_so(local, other, expected):
+    assert _TwoProcesses(other=other).all(bool(local)) is expected
 
 
 def test_owned_cells_select_values_to_reduce(grid):
