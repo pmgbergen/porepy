@@ -2,18 +2,16 @@
 
 Code that needs a quantity of the whole domain (a maximum, a sum, a norm, a yes/no
 decision) gets it from ``mdg.comm``, and is then correct both for serial runs and for
-runs on a partitioned grid::
+runs on a partitioned grid with MPI::
 
     owned = mdg.comm.owned_cells(sd)
     largest = mdg.comm.max(np.abs(values[owned]))
 
-This module is the serial version and knows nothing about MPI. A partitioned mdg
-carries a subclass of :class:`Communicator`, where each process holds *owned* cells and
-copies of the cells owned by other processes, the *ghost* cells. The owner of each cell
-is given by :attr:`~porepy.grids.grid.Grid.cell_owner`.
+This module is the serial (dummy) version and knows nothing about MPI. The MPI-aware
+subclass is defined in `pp_solvers`.
 
-All methods except :meth:`Communicator.owned_cells` are collective: in parallel, every
-process must call them, in the same order, or the run hangs.
+All methods except :meth:`Communicator.owned_cells` are assumed collective: in parallel,
+every process must call them, in the same order, or the run hangs.
 
 """
 
@@ -30,12 +28,7 @@ __all__ = ["Communicator"]
 
 
 class Communicator:
-    """Reductions over the whole domain; this base class is the serial case.
-
-    A parallel subclass overrides :attr:`size`, :attr:`rank`, :meth:`owned_cells` and
-    :meth:`_allreduce`.
-
-    """
+    """Reductions over the whole domain; this base class is the serial case."""
 
     @property
     def size(self) -> int:
@@ -83,6 +76,18 @@ class Communicator:
 
         """
         return bool(self._allreduce(float(bool(flag)), "max"))
+
+    def all(self, flag: bool) -> bool:
+        """Whether ``flag`` is true on all process.
+
+        Parameters:
+            flag: The condition on this process.
+
+        Returns:
+            The same boolean on all processes.
+
+        """
+        return bool(self._allreduce(float(bool(flag)), "min"))
 
     def sum(self, values: np.ndarray | float) -> float:
         """Sum over the whole domain.

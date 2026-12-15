@@ -47,8 +47,8 @@ class MixedDimensionalGrid:
         """Global operations over the domain (sums, maxima, ...).
 
         Use it instead of plain numpy reductions to keep code valid on a partitioned
-        grid. It is sequential unless a communicator of a partitioned grid is passed to
-        the constructor.
+        grid (MPI). It is sequential unless a communicator of a partitioned grid is
+        passed to the constructor.
 
         """
 
