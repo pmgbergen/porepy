@@ -47,6 +47,18 @@ class TriangleGrid(Grid):
         id: ``default=None``
 
             Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        cell_owner: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        face_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        node_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
 
     """
 
@@ -56,6 +68,10 @@ class TriangleGrid(Grid):
         tri: Optional[np.ndarray] = None,
         name: Optional[str] = None,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         self.dim = 2
 
@@ -145,7 +161,18 @@ class TriangleGrid(Grid):
             (cf_data, cell_face_indices, indptr), shape=(num_faces, num_cells)
         )
 
-        super().__init__(2, nodes, face_nodes, cell_faces, name, id=id)
+        super().__init__(
+            2,
+            nodes,
+            face_nodes,
+            cell_faces,
+            name,
+            id=id,
+            cell_l2g=cell_l2g,
+            cell_owner=cell_owner,
+            face_l2g=face_l2g,
+            node_l2g=node_l2g,
+        )
 
     def cell_node_matrix(self) -> np.ndarray:
         """
@@ -200,6 +227,18 @@ class StructuredTriangleGrid(TriangleGrid):
         id: ``default=None``
 
             Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        cell_owner: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        face_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        node_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
 
     """
 
@@ -210,6 +249,10 @@ class StructuredTriangleGrid(TriangleGrid):
         name: Optional[str] = None,
         split_type: str = "two",
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         nx = np.asarray(nx)
         assert nx.size == 2
@@ -332,7 +375,16 @@ class StructuredTriangleGrid(TriangleGrid):
             # Append all generated center nodes once.
             p = np.hstack((p, center))
 
-        super().__init__(p, tri, name=name, id=id)
+        super().__init__(
+            p,
+            tri,
+            name=name,
+            id=id,
+            cell_l2g=cell_l2g,
+            cell_owner=cell_owner,
+            face_l2g=face_l2g,
+            node_l2g=node_l2g,
+        )
 
 
 class TetrahedralGrid(Grid):
@@ -354,6 +406,18 @@ class TetrahedralGrid(Grid):
         id: ``default=None``
 
             Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        cell_owner: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        face_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        node_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
 
     Raises:
         ValueError: If not enough points are provided to construct the grid.
@@ -366,6 +430,10 @@ class TetrahedralGrid(Grid):
         tet: Optional[np.ndarray] = None,
         name: Optional[str] = None,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         self.dim = 3
 
@@ -482,7 +550,18 @@ class TetrahedralGrid(Grid):
             (data, cell_faces, indptr), shape=(num_faces, num_cells)
         )
 
-        super().__init__(3, nodes, face_nodes, cell_faces, name, id=id)
+        super().__init__(
+            3,
+            nodes,
+            face_nodes,
+            cell_faces,
+            name,
+            id=id,
+            cell_l2g=cell_l2g,
+            cell_owner=cell_owner,
+            face_l2g=face_l2g,
+            node_l2g=node_l2g,
+        )
 
     def _permute_nodes(self, p: np.ndarray, t: np.ndarray) -> np.ndarray:
         """Auxiliary function to permute the points in ``p`` according to the tetrahedra
@@ -557,6 +636,18 @@ class StructuredTetrahedralGrid(TetrahedralGrid):
         id: ``default=None``
 
             Identifier of the grid, see :class:`~porepy.grids.grid.Grid`.
+        cell_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        cell_owner: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        face_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
+        node_l2g: ``default=None``
+
+            See :class:`~porepy.grids.grid.Grid`.
 
     """
 
@@ -566,6 +657,10 @@ class StructuredTetrahedralGrid(TetrahedralGrid):
         physdims: Optional[np.ndarray] = None,
         name: Optional[str] = None,
         id: Optional[int] = None,
+        cell_l2g: Optional[np.ndarray] = None,
+        cell_owner: Optional[np.ndarray] = None,
+        face_l2g: Optional[np.ndarray] = None,
+        node_l2g: Optional[np.ndarray] = None,
     ) -> None:
         if name is None:
             name = "StructuredTetrahedralGrid"
@@ -647,4 +742,13 @@ class StructuredTetrahedralGrid(TetrahedralGrid):
                 else:
                     tet = np.hstack((tet, tet_base + increment))
 
-        super().__init__(p, tet=tet, name=name, id=id)
+        super().__init__(
+            p,
+            tet=tet,
+            name=name,
+            id=id,
+            cell_l2g=cell_l2g,
+            cell_owner=cell_owner,
+            face_l2g=face_l2g,
+            node_l2g=node_l2g,
+        )

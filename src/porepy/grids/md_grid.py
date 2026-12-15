@@ -38,13 +38,19 @@ class MixedDimensionalGrid:
 
         self.global_num_cells: Optional[list[int]] = None
         """Number of cells of every grid of the global mdg, in the order
-        ``subdomains() + interfaces()``. None in a sequential run; set after
-        construction on a local mdg, i.e. one that holds a part of a partitioned global
-        mdg."""
+        ``subdomains() + interfaces()``.
+
+        It is None in a sequential run, and set after construction on a local mdg, i.e.
+        one that holds a part of a partitioned global mdg.
+
+        """
 
         self.global_num_subdomains: Optional[int] = None
-        """Number of subdomains of the global mdg. None in a sequential run; set after
-        construction on a local mdg."""
+        """Number of subdomains of the global mdg.
+
+        It is None in a sequential run, and set after construction on a local mdg.
+
+        """
 
         self._subdomain_data: dict[pp.Grid, dict] = {}
         """Dictionary storing data associated with subdomains."""
