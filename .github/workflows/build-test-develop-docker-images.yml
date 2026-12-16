@@ -1,0 +1,43 @@
+# Build the Docker images for the develop branch (base, dev and codespace) without pushing
+# them, on pull requests that change their Dockerfiles. Otherwise these images are only
+# built after a merge to develop (build-push-develop-docker-image.yml), so a broken
+# Dockerfile would only be noticed then. Building dev also runs the test suite.
+#
+# The Dockerfiles clone PorePy's develop branch from GitHub; only the Dockerfiles
+# themselves are taken from the pull request.
+#
+# The pull_request trigger has no branch filter, so that the workflow also runs on
+# stacked pull requests, whose base branch is not develop.
+name: Build Docker images for develop (no push)
+
+on:
+  workflow_dispatch:
+    # run jobs manually
+  pull_request:
+    paths:
+      - 'dockerfiles/base/**'
+      - 'dockerfiles/dev/**'
+      - 'dockerfiles/codespace/**'
+      - '.github/workflows/build-test-develop-docker-images.yml'
+
+jobs:
+  build:
+    name: Build base, dev and codespace
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      # Plain docker build with the runner's default builder, so that the base image built
+      # in the first step is found by FROM porepy/base:develop in the later steps, without
+      # pulling from Docker Hub.
+      - name: Build base
+        run: docker build --progress=plain -f dockerfiles/base/Dockerfile -t porepy/base:develop .
+
+      - name: Build dev (runs the test suite)
+        run: docker build --progress=plain -f dockerfiles/dev/Dockerfile -t porepy/dev:pr-test .
+
+      - name: Build codespace
+        run: docker build --progress=plain -f dockerfiles/codespace/Dockerfile -t porepy/codespace:pr-test .

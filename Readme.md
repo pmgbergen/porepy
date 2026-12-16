@@ -35,6 +35,13 @@ The code can be accessed in several ways:
     *	For development, we recommend VS Code [Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) based on the image `porepy/dev:latest`.
     PorePy is installed in editable mode at `/workdir/porepy` in the container; add it to a [multi-root workspace](https://code.visualstudio.com/docs/editor/workspaces/multi-root-workspaces) to work on it alongside your project.
     Note that changes there are stored in the container only, so commit and push them before rebuilding.
+    *	Working in the `dev` image (and in Codespaces):
+        *	The container runs as the user `porepy`, who has `sudo` rights.
+        *	Python packages are installed in the virtual environment `/workdir/.venv`, which is first on `PATH`, so `python`, `pytest`, `mypy` etc. work as usual. Install more packages with `uv pip install <package>` (or `pip install <package>`), without `sudo`.
+        *	`uv run <command>` is the same as `<command>`. Do not use `uv sync` or `uv add` in the container; they create a separate environment.
+        *	When sharing a directory with the container (`docker run -v ...`) from a Linux host, files are written as user ID 1000, which is the first user on most Linux and WSL installations. If your user ID differs and you cannot write to the shared directory, start the container with `--user root`.
+        *	If the terminal reports that a locale is not available, run `export LANG=C.UTF-8`.
+        *	The `stable` image keeps the previous setup (root user, packages installed with `pip` into the system Python) until the next release.
     *	If running large simulations, you may want to consider the image containing the [PETSc](https://www.mcs.anl.gov/petsc/) library and linear solvers for PorePy: `docker pull porepy/extended`. Please note that the included pp_solver library is somewhat experimental and has limited documentation.
     *	To install PorePy manually, follow the [install instructions]( https://github.com/pmgbergen/porepy/blob/develop/Install.md).
 

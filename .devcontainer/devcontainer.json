@@ -3,11 +3,11 @@
   "build": {
     "dockerfile": "../dockerfiles/codespace/Dockerfile"
   },
-  "remoteUser": "root",
+  "remoteUser": "porepy",
   "workspaceFolder": "/workdir/porepy",
   "runArgs": ["-it"],
   "waitFor": "updateContentCommand",
-  "updateContentCommand": "python -m pip install jupyter ipykernel notebook",
+  "updateContentCommand": "uv pip install jupyter ipykernel notebook",
   "customizations": {
     "vscode": {
       "extensions": [
@@ -20,10 +20,12 @@
         "charliermarsh.ruff"
       ],
       "settings": {
-        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "python.defaultInterpreterPath": "/workdir/.venv/bin/python",
         "jupyter.kernels.excludePythonEnvironments": [
           "/bin/python3",
-          "/usr/bin/python3"
+          "/usr/bin/python3",
+          "/usr/local/bin/python",
+          "/usr/local/bin/python3"
         ]
       }
     }

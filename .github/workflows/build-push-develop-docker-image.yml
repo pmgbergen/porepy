@@ -30,7 +30,9 @@ jobs:
           file: ./dockerfiles/base/Dockerfile
           builder: ${{ steps.buildx.outputs.name }}
           push: true
-          tags: ${{ secrets.DOCKER_HUB_USERNAME }}/base:latest
+          # Pushed as base:develop. base:latest keeps the older, pip-based base image,
+          # which the stable image uses until the next release.
+          tags: ${{ secrets.DOCKER_HUB_USERNAME }}/base:develop
 
       - name: Build and push dev
         uses: docker/build-push-action@v3

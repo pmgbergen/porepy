@@ -18,6 +18,16 @@ or for editable installs into the user directory:
 
     pip install --user -e .[development,testing]
 
+PorePy requires Python 3.13 or newer.
+
+### Alternative: uv
+[uv](https://docs.astral.sh/uv/) is a fast replacement for `pip` and `venv`, and is used in the PorePy Docker images. To install PorePy into a new virtual environment `.venv`:
+
+    uv venv
+    uv pip install -e ".[development,testing]"
+
+Then activate the environment with `source .venv/bin/activate` and use PorePy as usual.
+
 ## Installation on Windows
 Installation on Windows is currently (Spring 2021) rather easy, following the above instructions. The dependencies should be installed using either `conda` or the Intel python distribution and then `pip install porepy` from source. 
 

@@ -16,6 +16,11 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR YYYY: The `dev` Docker image, and the image used by Codespaces and Dev Containers, now use
+    Python 3.15, run as the non-root user `porepy` (with sudo), and install packages with
+    uv into the virtual environment `/workdir/.venv`. tig and htop are included, and the
+    locale `en_US.UTF-8` is available. The base image is now `porepy/base:develop`; the
+    `stable` image is unchanged until the next release.
 PR XXXX: PorePy now requires Python 3.13 or newer (`requires-python` in pyproject.toml). Git
     checks out all text files with LF line endings (.gitattributes).
 PR 1858: MAINT: Maintenance of geothermal example and its tests.
@@ -76,6 +81,9 @@ PR 1748: Refactor time-step control with interval-based scheduling and extensibl
     constraints, including nonlinear-iteration and Courant-number constraints.
 
 ### Breaking changes
+PR YYYY: In the `dev` Docker image and Codespaces, the user is `porepy`, not root, and Python
+    packages are in `/workdir/.venv` instead of the system Python. Install packages with
+    `uv pip install` or `pip install`, without sudo.
 PR XXXX: Installation with Python 3.12 or older is refused; use Python 3.13 or newer.
 PR 1852: MAINT: Apply lithostatic stress at initial time. Breaks code using
     LithostaticBoundaryStressValues and relying on compaction from an unstressed state.
