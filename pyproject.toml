@@ -8,6 +8,7 @@ name = "porepy"
 version = "1.14.0"
 description = "Simulation tool for fractured and deformable porous media"
 readme = "Readme.md"
+requires-python = ">=3.13"
 license = { text = "GPL" }
 keywords = ["porous media simulation fractures deformable"]
 maintainers = [

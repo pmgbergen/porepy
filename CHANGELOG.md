@@ -16,6 +16,8 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR XXXX: PorePy now requires Python 3.13 or newer (`requires-python` in pyproject.toml). Git
+    checks out all text files with LF line endings (.gitattributes).
 PR 1858: MAINT: Maintenance of geothermal example and its tests.
 PR 1853: MAINT: Bespoke time stepper for geothermal example.
 PR 1852: MAINT: Apply lithostatic stress also at initial time.
@@ -74,6 +76,7 @@ PR 1748: Refactor time-step control with interval-based scheduling and extensibl
     constraints, including nonlinear-iteration and Courant-number constraints.
 
 ### Breaking changes
+PR XXXX: Installation with Python 3.12 or older is refused; use Python 3.13 or newer.
 PR 1852: MAINT: Apply lithostatic stress at initial time. Breaks code using
     LithostaticBoundaryStressValues and relying on compaction from an unstressed state.
 PR 1828: The class AdArray, used in forward-mode Ad, has been renamed SparseJacAdArray. Any

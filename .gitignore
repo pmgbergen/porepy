@@ -20,6 +20,10 @@ share/python-wheels/
 
 */__pycache__/*
 
+# uv: lock files are not committed (PorePy is a library); local virtual environments
+uv.lock
+.venv/
+
 # Unit test / coverage reports
 htmlcov/
 .tox/
