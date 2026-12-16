@@ -793,3 +793,199 @@ class UpwindCoupling(InterfaceDiscretization):
 
         matrix += cc
         return matrix, rhs
+
+
+class HUpwind(Upwind):
+    """Two-direction upwinding for the buoyancy term.
+
+    Stores two direction arrays and builds one single-point upwind matrix (plus
+    boundary matrices) per direction: ``upwind_gamma`` upstream by ``gamma_flux``,
+    ``upwind_delta`` upstream by ``delta_flux``. For hybrid upwinding the two
+    directions are the inter-phase gravity flux with opposite signs. See
+    :class:`~porepy.numerics.ad.discretizations.HUpwindAd` for the AD wrapper.
+
+    """
+
+    def __init__(self, keyword: str = "hybrid_upwind") -> None:
+        super().__init__(keyword)
+        self.upwind_gamma_matrix_key = "transport_gamma"
+        self.bound_transport_dir_gamma_matrix_key = "rhs_dir_gamma"
+        self.bound_transport_neu_gamma_matrix_key = "rhs_neu_gamma"
+        self.upwind_delta_matrix_key = "transport_delta"
+        self.bound_transport_dir_delta_matrix_key = "rhs_dir_delta"
+        self.bound_transport_neu_delta_matrix_key = "rhs_neu_delta"
+        self._gamma_flux_key = "hybrid_gamma_flux"
+        self._delta_flux_key = "hybrid_delta_flux"
+
+    def get_col_entities(self, matrix_key: str = "", nd: int = 1) -> pp.ad.GridEntities:
+        """Domain entities: upwind matrices on cells, boundary matrices on faces."""
+        if matrix_key.startswith("upwind"):
+            return GridEntities(cells=1)
+        if matrix_key.startswith("bound_transport"):
+            return GridEntities(faces=1)
+        return super().get_col_entities(matrix_key, nd)
+
+    def get_row_entities(self, matrix_key: str = "", nd: int = 1) -> pp.ad.GridEntities:
+        """Codomain entities: every HUpwind matrix maps to face fluxes."""
+        if matrix_key.startswith("upwind") or matrix_key.startswith("bound_transport"):
+            return GridEntities(faces=1)
+        return super().get_row_entities(matrix_key, nd)
+
+    def discretize(self, sd: pp.Grid, data: dict) -> None:
+        """Discretize each direction with the single-point :class:`Upwind`.
+
+        Each direction array is passed to :class:`Upwind` as the advective flux, and
+        the resulting matrices are stored under the keys of that direction.
+
+        """
+        parameter_dictionary = data[pp.PARAMETERS][self.keyword]
+        matrix_dictionary = data[pp.DISCRETIZATION_MATRICES][self.keyword]
+        upwind = Upwind(self.keyword)
+        for flux_key, keys in (
+            (
+                self._gamma_flux_key,
+                (
+                    self.upwind_gamma_matrix_key,
+                    self.bound_transport_dir_gamma_matrix_key,
+                    self.bound_transport_neu_gamma_matrix_key,
+                ),
+            ),
+            (
+                self._delta_flux_key,
+                (
+                    self.upwind_delta_matrix_key,
+                    self.bound_transport_dir_delta_matrix_key,
+                    self.bound_transport_neu_delta_matrix_key,
+                ),
+            ),
+        ):
+            parameters = dict(parameter_dictionary)
+            parameters[upwind.flux_array_key] = parameter_dictionary[flux_key]
+            data_direction: dict[str, Any] = {
+                pp.PARAMETERS: {self.keyword: parameters},
+                pp.DISCRETIZATION_MATRICES: {self.keyword: {}},
+            }
+            upwind.discretize(sd, data_direction)
+            matrices = data_direction[pp.DISCRETIZATION_MATRICES][self.keyword]
+            for key, base_key in zip(
+                keys,
+                (
+                    upwind.upwind_matrix_key,
+                    upwind.bound_transport_dir_matrix_key,
+                    upwind.bound_transport_neu_matrix_key,
+                ),
+            ):
+                matrix_dictionary[key] = matrices[base_key]
+
+
+class HUpwindCoupling(UpwindCoupling):
+    """Interface (mortar) counterpart of :class:`HUpwind`.
+
+    Discretizes each direction with :class:`UpwindCoupling` and stores the upwind and
+    flux matrices under per-direction keys. The trace and mortar matrices do not
+    depend on the direction and keep the base keys.
+
+    """
+
+    _DIRECTION_ENTITIES: dict[str, GridEntities] = {
+        f"{term}_{suffix}": GridEntities(cells=1)
+        for term in ("upwind_primary", "upwind_secondary", "flux")
+        for suffix in ("gamma", "delta")
+    }
+    """Row and column entities of the per-direction matrices. Each matches its base
+    counterpart in :class:`UpwindCoupling`.
+
+    """
+
+    def __init__(self, keyword: str) -> None:
+        super().__init__(keyword)
+        self.upwind_primary_gamma_matrix_key = "upwind_primary_gamma"
+        self.upwind_secondary_gamma_matrix_key = "upwind_secondary_gamma"
+        self.flux_gamma_matrix_key = "flux_gamma"
+        self.upwind_primary_delta_matrix_key = "upwind_primary_delta"
+        self.upwind_secondary_delta_matrix_key = "upwind_secondary_delta"
+        self.flux_delta_matrix_key = "flux_delta"
+        self._gamma_flux_key = "hybrid_gamma_flux"
+        self._delta_flux_key = "hybrid_delta_flux"
+
+    def get_col_entities(self, matrix_key: str = "", nd: int = 1) -> pp.ad.GridEntities:
+        """Domain entities: each gamma/delta matrix matches its base counterpart."""
+        if matrix_key in self._DIRECTION_ENTITIES:
+            return self._DIRECTION_ENTITIES[matrix_key]
+        return super().get_col_entities(matrix_key, nd)
+
+    def get_row_entities(self, matrix_key: str = "", nd: int = 1) -> pp.ad.GridEntities:
+        """Codomain entities: each gamma/delta matrix matches its base counterpart."""
+        if matrix_key in self._DIRECTION_ENTITIES:
+            return self._DIRECTION_ENTITIES[matrix_key]
+        return super().get_row_entities(matrix_key, nd)
+
+    def discretize(
+        self,
+        sd_primary: pp.Grid,
+        sd_secondary: pp.Grid,
+        intf: pp.MortarGrid,
+        data_primary: dict,
+        data_secondary: dict,
+        data_intf: dict,
+    ) -> None:
+        """Discretize each direction with :class:`UpwindCoupling`.
+
+        Each direction array is passed to :class:`UpwindCoupling` as the interface
+        flux. The upwind and flux matrices are stored under the keys of that direction,
+        the trace and mortar matrices, which do not depend on the direction, once.
+
+        """
+        parameter_dictionary = data_intf[pp.PARAMETERS][self.keyword]
+        matrix_dictionary = data_intf[pp.DISCRETIZATION_MATRICES][self.keyword]
+        coupling = UpwindCoupling(self.keyword)
+        for flux_key, keys in (
+            (
+                self._gamma_flux_key,
+                (
+                    self.upwind_primary_gamma_matrix_key,
+                    self.upwind_secondary_gamma_matrix_key,
+                    self.flux_gamma_matrix_key,
+                ),
+            ),
+            (
+                self._delta_flux_key,
+                (
+                    self.upwind_primary_delta_matrix_key,
+                    self.upwind_secondary_delta_matrix_key,
+                    self.flux_delta_matrix_key,
+                ),
+            ),
+        ):
+            data_direction: dict[str, Any] = {
+                pp.PARAMETERS: {
+                    self.keyword: {
+                        coupling.flux_array_key: parameter_dictionary[flux_key]
+                    }
+                },
+                pp.DISCRETIZATION_MATRICES: {self.keyword: {}},
+            }
+            coupling.discretize(
+                sd_primary,
+                sd_secondary,
+                intf,
+                data_primary,
+                data_secondary,
+                data_direction,
+            )
+            matrices = data_direction[pp.DISCRETIZATION_MATRICES][self.keyword]
+            for key, base_key in zip(
+                keys,
+                (
+                    coupling.upwind_primary_matrix_key,
+                    coupling.upwind_secondary_matrix_key,
+                    coupling.flux_matrix_key,
+                ),
+            ):
+                matrix_dictionary[key] = matrices[base_key]
+        for key, base_key in (
+            (self.trace_primary_matrix_key, coupling.trace_primary_matrix_key),
+            (self.inv_trace_primary_matrix_key, coupling.inv_trace_primary_matrix_key),
+            (self.mortar_discr_matrix_key, coupling.mortar_discr_matrix_key),
+        ):
+            matrix_dictionary[key] = matrices[base_key]
