@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1873: BUG: compute_circumcenters accepts StructuredTriangleGrid and StructuredTetrahedralGrid instead of raising.
 PR 1861: MAINT: Mpxa block inverter avoids oversubscription of threads in parallel loop.
 PR 1858: MAINT: Maintenance of geothermal example and its tests.
 PR 1853: MAINT: Bespoke time stepper for geothermal example.
