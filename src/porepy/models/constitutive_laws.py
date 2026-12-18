@@ -954,6 +954,50 @@ class LayerSpecificPermeability(ConstantPermeability):
 
 
 
+    def _apply_permeability_channels(
+        self, sd: pp.Grid, depth: np.ndarray, layers, k: np.ndarray
+    ) -> None:
+        """Overwrite ``k`` in-place in vertical columns of cells below given wells.
+
+        Optional: only called if ``params["permeability_channels"]`` is given and
+        non-empty. It is a list of dicts with keys:
+
+            - ``well``: "injection" or "production". The column is the one containing
+              the cell selected by ``nearest_cell_mask`` (PointWellModel) for
+              ``params[f"{well}_coordinates"]``, i.e. the cell behind
+              ``model.production_well_center``. Requires PointWellModel in the model.
+            - ``layer``: Name of the layer in which the column cells are modified.
+            - ``permeability`` or ``like_layer``: The new value, or the name of a
+              layer whose permeability is copied.
+
+        Assumes a tensor grid, i.e., cells in a column share the same x, y centers.
+
+        """
+        for ch in self.params["permeability_channels"]:
+            coords = self.params.get(f"{ch['well']}_coordinates")
+            if coords is None:
+                raise ValueError(f"No coordinates for well '{ch['well']}'.")
+            # Same logic as used to set ``production_well_center`` (PointWellModel):
+            # nearest cell center to the well coordinates, first index on ties.
+            _, _, well_center = self.nearest_cell_mask(sd, coords)
+
+            by_name = {layer.name: layer for layer in layers}
+            if ch["layer"] not in by_name:
+                raise ValueError(f"Unknown layer '{ch['layer']}' in channel.")
+            if "like_layer" in ch:
+                value = by_name[ch["like_layer"]].permeability
+                if value is None:
+                    value = self.solid.permeability
+            else:
+                value = ch["permeability"]
+
+            tol = 1e-6 * self.units.convert_units(1, "m")
+            xy = sd.cell_centers[:2]
+            in_column = np.all(np.isclose(xy, well_center[:2, None], rtol=0, atol=tol), axis=0)
+            target = by_name[ch["layer"]]
+            in_layer = (depth >= target.top_depth) & (depth < target.bottom_depth)
+            k[in_column & in_layer] = value
+
     def layer_specific_permeability(
         self, subdomains: list[pp.Grid]
     ) -> pp.ad.Operator:
@@ -982,6 +1026,8 @@ class LayerSpecificPermeability(ConstantPermeability):
                 if np.any(np.isnan(k)):
                     raise ValueError("Some cells were not assigned a permeability.")
 
+                if self.params.get("permeability_channels"):
+                    self._apply_permeability_channels(sd, depth, layers, k)
 
                 k_all.append(k)
             elif sd.dim==self.nd-1:
