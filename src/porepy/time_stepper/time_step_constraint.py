@@ -169,7 +169,9 @@ class CourantTimeStepConstraint(TimeStepConstraint):
         for subdomain in model.mdg.subdomains():
             domains = [subdomain]
             v_op = model.darcy_flux(domains)
-            v = np.max(abs(model.equation_system.evaluate(v_op)))
+            v_val = model.equation_system.evaluate(v_op)
+            assert isinstance(v_val, np.ndarray)
+            v = np.max(np.abs(v_val))
             # As darcy_flux docstring suggests, its unit is [m^2 / s], because it is not
             # scaled by the mobility term. Dividing it by the fluid viscosity ensures
             # the right unit for a single-phase problem.

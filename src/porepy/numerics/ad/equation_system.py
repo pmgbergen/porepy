@@ -1184,8 +1184,8 @@ class EquationSystem:
                 eq = self._validate_equation_restriction(eq, domains)
                 # Order domains based on the MDG and append.
                 domain_indices = self.mdg.argsort_grids(domains)
-                domains = [domains[i] for i in domain_indices]
-                for domain in domains:
+                ordered_domains = [domains[i] for i in domain_indices]
+                for domain in ordered_domains:
                     equations_on_domains.append(
                         pp.ad.EquationOnDomain(name=eq.name, domain=domain)
                     )
