@@ -496,19 +496,41 @@ def build_initialization_time_manager() -> pp.TimeManager:
     )
 
 
+def initialize[ModelT: pp.PorePyModel](
+    model: ModelT, nonlinear_solver: pp.solvers.NonlinearSolverBase
+) -> ModelT:
+    """Initialize the geothermal model to a steady state with closed wells.
+
+    The steady state is found with the boundary data of the first time step of the
+    model. The wells are closed then if the first time step ends no later than the
+    injection start time.
+
+    Parameters:
+        model: The model, not yet prepared.
+        nonlinear_solver: Solver of the time steps to the steady state. It cannot be
+            reused for the main simulation, since it is bound to the equation system
+            of the simplified initialization model.
+
+    Returns:
+        The prepared model, with the steady state as its initial and reference state.
+
+    """
+    return initialization_pipeline(
+        model,
+        nonlinear_solver=nonlinear_solver,
+        rate_tolerances=default_rate_tolerances(model),
+        residual_tolerances=defaultdict(lambda: 1e-7),
+        time_manager=build_initialization_time_manager(),
+    )
+
+
 def run_example() -> list[pp.PorePyModel]:
     """Run the geothermal reservoir example and return the model."""
     t_0 = time.time()
     models: list[pp.PorePyModel] = []
     model = GeothermalReservoirWellBCs(set_model_params(final_time=10 * pp.DAY))
     solver_params, nl_solver_class = set_solver_params()
-    model = initialization_pipeline(
-        model,
-        nonlinear_solver=nl_solver_class(solver_params),
-        rate_tolerances=default_rate_tolerances(model),
-        residual_tolerances=defaultdict(lambda: 1e-7),
-        time_manager=build_initialization_time_manager(),
-    )
+    model = initialize(model, nl_solver_class(solver_params))
 
     pp.ModelRunner(
         model,
