@@ -164,12 +164,9 @@ def test_geothermal_reservoir(tmp_path):
     # will introduce some simplifications to speed up the test:
     # - The simulation time is shortened to 100 seconds of operation after the ramp up
     #   of the injection pressure.
-    # - The grid is coarser.
     # - Diffusive terms are discretized using TPFA instead of MPFA.
     # The model is initialized to a steady state as in the example.
     model_params = set_model_params(final_time=2 * pp.MINUTE + 100 * pp.SECOND)
-    length_scale = model_params["length_scale"]
-    fracture_size = model_params["fracture_size"]
 
     # Define model parameters.
     model_params.update(
@@ -179,12 +176,6 @@ def test_geothermal_reservoir(tmp_path):
             "fourier_flux_discretization": "tpfa",
             # Set physical parameters.
             "injection_well_temperatures": 250.00,
-            # Set geometry and meshing related parameters.
-            "meshing_arguments": {
-                "cell_size": length_scale / 4.0,
-                "cell_size_fracture": fracture_size * length_scale * 0.7,
-                "background_transition_multiplier": 6.0,
-            },
         }
     )
 
@@ -301,10 +292,11 @@ def test_geothermal_reservoir(tmp_path):
             )
 
     model = ModelForTest(model_params)
-    # Use a less strict convergence criterion to speed up the test.
     solver_params, nl_solver_class = set_solver_params()
-    solver_params["nl_convergence_inc_atol"] = 1e-5
     model = initialize(model, nl_solver_class(solver_params))
+    # Use a less strict convergence criterion in the main simulation to speed up the
+    # test.
+    solver_params["nl_convergence_inc_atol"] = 1e-5
 
     # The initialized state is the baseline before injection, at index 0 of the
     # checkpoint data.
