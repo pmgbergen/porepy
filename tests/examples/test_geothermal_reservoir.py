@@ -164,20 +164,11 @@ def test_geothermal_reservoir(tmp_path):
     # will introduce some simplifications to speed up the test:
     # - The simulation time is shortened to 100 seconds of operation after the ramp up
     #   of the injection pressure.
-    # - Diffusive terms are discretized using TPFA instead of MPFA.
     # The model is initialized to a steady state as in the example.
     model_params = set_model_params(final_time=2 * pp.MINUTE + 100 * pp.SECOND)
 
     # Define model parameters.
-    model_params.update(
-        {
-            "folder_name": tmp_path,
-            "darcy_flux_discretization": "tpfa",
-            "fourier_flux_discretization": "tpfa",
-            # Set physical parameters.
-            "injection_well_temperatures": 250.00,
-        }
-    )
+    model_params.update({"folder_name": tmp_path})
 
     # Data saved in the simulation for the test.
     pressure_data_injection_well = []
