@@ -321,6 +321,7 @@ class ModelRunner:
                 :meth:`~porepy.solvers.NonlinearSolverBase.supports_distributed`.
 
         """
+        # If we run in parallel (MPI), make sure that the nonlinear solver supports it.
         if not self.solver.supports_distributed():
             self.model.mdg.comm.assert_sequential(type(self.solver).__name__)
         # Run simulation.
