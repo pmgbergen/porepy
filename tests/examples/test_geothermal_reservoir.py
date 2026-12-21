@@ -10,7 +10,6 @@ import pytest
 
 import porepy as pp
 import porepy.applications.md_grids.model_geometries
-from porepy.applications.discretizations.flux_discretization import FluxDiscretization
 from porepy.applications.test_utils import well_models
 from porepy.examples.geothermal_reservoir import (
     GeothermalReservoirWellBCs,
@@ -149,8 +148,8 @@ def test_well_bcs_temperature(well_bc_model):
 @pytest.mark.skipped(reason="slow")
 def test_geothermal_reservoir(tmp_path):
     """This is a slow integration test, which runs the whole model with realistic
-    parameters in a relatively coarse grid (~5k dofs total). The tests ensures that:
-    - Injection well and adjuscent fracture:
+    parameters in a relatively coarse grid. The tests ensures that:
+    - Injection well and adjacent fracture:
         - pressure increases
         - temperature decreases
     - Production well and adjuscent fracture:
@@ -185,7 +184,7 @@ def test_geothermal_reservoir(tmp_path):
     # the main simulation, which starts when this is set to True.
     collecting = False
 
-    class ModelForTest(FluxDiscretization, GeothermalReservoirWellBCs):
+    class ModelForTest(GeothermalReservoirWellBCs):
         def after_nonlinear_convergence(self):
             # YZ: We don't use the model method collect_data, because it is triggered
             # both for checkpoints and for failed time steps. We don't need the latter.

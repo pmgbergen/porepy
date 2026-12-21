@@ -15,8 +15,8 @@ needed for quicker test runs.
 
 import logging
 import time
-from typing import TYPE_CHECKING, Callable, cast
 from collections import defaultdict
+from typing import TYPE_CHECKING, Callable, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -32,15 +32,15 @@ from porepy.applications.initial_conditions.model_initial_conditions import (
     InitialConditionHydrostaticPressureValues,
     InitialConditionThermalGradientTemperatureValues,
 )
+from porepy.applications.initialization.initialization import (
+    default_rate_tolerances,
+    initialization_pipeline,
+)
 from porepy.applications.md_grids.model_geometries import (
     TwoEllipticFractures3d,
     TwoWells3d,
 )
 from porepy.viz.data_saving_model_mixin import FractureDeformationExporting
-from porepy.applications.initialization.initialization import (
-    default_rate_tolerances,
-    initialization_pipeline,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -207,9 +207,6 @@ class NeumannWellBCsBeforeInjection(pp.PorePyModel):
 
     def injection_start_time(self) -> float:
         """Time at which the wells open, read from ``params["injection_start_time"]``.
-
-        The value should coincide with a point of the time schedule, so that the switch
-        from closed to open wells coincides with the start of a time step.
 
         Returns:
             The injection start time [s].
