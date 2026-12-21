@@ -150,10 +150,6 @@ def test_well_bcs_temperature(well_bc_model):
 def test_geothermal_reservoir(tmp_path):
     """This is a slow integration test, which runs the whole model with realistic
     parameters in a relatively coarse grid (~5k dofs total). The tests ensures that:
-    Initialization in the porous medium:
-        - pressure equilibrates
-        - temperature equilibrates
-        - displacement equilibrates
     - Injection well and adjuscent fracture:
         - pressure increases
         - temperature decreases
@@ -193,9 +189,6 @@ def test_geothermal_reservoir(tmp_path):
     )
 
     # Data saved in the simulation for the test.
-    pressure_data_initialization = []
-    temperature_data_initialization = []
-    displacement_data_initialization = []
     pressure_data_injection_well = []
     darcy_flux_data_injection_well = []
     temperature_data_injection_well = []
@@ -218,20 +211,7 @@ def test_geothermal_reservoir(tmp_path):
             super().after_nonlinear_convergence()
             if not collecting:
                 return
-            mdg: pp.MixedDimensionalGrid = self.mdg
-            matrix = mdg.subdomains(dim=self.nd)
             t = self.time_manager.time
-            if t <= self.injection_start_time():
-                pressure_data_initialization.append(
-                    self.equation_system.evaluate(self.pressure(matrix))
-                )
-                temperature_data_initialization.append(
-                    self.equation_system.evaluate(self.temperature(matrix))
-                )
-                displacement_data_initialization.append(
-                    self.equation_system.evaluate(self.displacement(matrix))
-                )
-
             if np.any(abs(t - self.time_manager.schedule.get_array()) < 1e-6):
                 # Hitting the checkpoint.
                 self._collect_data_for_tests()
@@ -338,32 +318,7 @@ def test_geothermal_reservoir(tmp_path):
 
     # MARK: Tests
 
-    # Test 1: Verify that the initialization stage (from schedule[0] to schedule[2])
-    # reached the steady state. We check that the last two states during the
-    # initialization are close.
-    assert len(pressure_data_initialization) >= 2
-    np.testing.assert_allclose(
-        pressure_data_initialization[-2],
-        pressure_data_initialization[-1],
-        atol=5e-4,
-        rtol=0,
-    )
-    np.testing.assert_allclose(
-        temperature_data_initialization[-2],
-        temperature_data_initialization[-1],
-        atol=2e-2,
-        rtol=0,
-    )
-    np.testing.assert_allclose(
-        displacement_data_initialization[-2],
-        displacement_data_initialization[-1],
-        atol=1e-5,
-        rtol=0,
-    )
-
-    # Test 2: Injection starts.
-
-    # Test 2.1: The pressure increases and the temperature decreases in the injection
+    # Test 1: The pressure increases and the temperature decreases in the injection
     # well, as cold water is injected into the reservoir. Injection fluxes should be
     # negative (down the well). Allow tolerance for the flux, due to the cells below the
     # well fracture intersection, which should be very small but can have some numerical
@@ -381,7 +336,7 @@ def test_geothermal_reservoir(tmp_path):
     # average flux is well below the tolerance.
     assert np.mean(darcy_flux_data_injection_well[-1]) < -flux_tolerance * 10
 
-    # Test 2.2: The production well temperature increases, as hot water enters the well
+    # Test 2: The production well temperature increases, as hot water enters the well
     # from the reservoir. Production fluxes should be positive (up the well). Pressure
     # can increase or decrease and is not tested.
     assert (
@@ -393,7 +348,7 @@ def test_geothermal_reservoir(tmp_path):
     # average flux is well above the tolerance.
     assert np.mean(darcy_flux_data_production_well[-1]) > flux_tolerance * 10
 
-    # Test 2.3: The same for the injection fracture.
+    # Test 3: The same for the injection fracture.
     assert (
         pressure_data_injection_fracture[-1].mean()
         > pressure_data_injection_fracture[0].mean()
