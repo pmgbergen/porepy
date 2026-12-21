@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1885: MAINT: Geothermal example is initialized to a steady state with initialization_pipeline.
 PR 1861: MAINT: Mpxa block inverter avoids oversubscription of threads in parallel loop.
 PR 1858: MAINT: Maintenance of geothermal example and its tests.
 PR 1853: MAINT: Bespoke time stepper for geothermal example.
