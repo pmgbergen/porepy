@@ -245,6 +245,8 @@ def create_gmsh_file(dims: tuple) -> str:
     gmsh.model.geo.synchronize()
     gmsh.write("final.geo_unrolled")
     gmsh.model.mesh.generate(dim)
+    # Write format 4.1; the default in Gmsh 5 (4.2) is not readable by meshio.
+    gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
     gmsh.write(str(msh_file))
     gmsh.clear()
 

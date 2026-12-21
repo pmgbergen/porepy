@@ -207,6 +207,9 @@ def dfm_from_gmsh(file_name: Path, dim: int, **kwargs) -> pp.MixedDimensionalGri
         gmsh.initialize()
         # Reduce verbosity.
         gmsh.option.setNumber("General.Verbosity", 3)
+        # Write .msh in format 4.1; the default in Gmsh 5 (4.2) is not readable by
+        # meshio.
+        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
         # Read the specified file.
         gmsh.merge(str(in_file))
 

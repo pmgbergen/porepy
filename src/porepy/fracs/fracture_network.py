@@ -265,6 +265,10 @@ class FractureNetwork(ABC):
         # consistent in all relevant cases).
         gmsh.option.setNumber("Geometry.Tolerance", self._tol)
 
+        # Write .msh files in format 4.1. Gmsh 5 changed the default to 4.2, which
+        # meshio (used for reading the files) cannot parse.
+        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
+
         # See the Gmsh documentation for an overview of the available algorithms.
         meshing_algorithm = self._extra_meshing_args.get("meshing_algorithm", 10)
         if self.nd == 3:
