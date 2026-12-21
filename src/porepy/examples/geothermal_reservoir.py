@@ -16,6 +16,7 @@ needed for quicker test runs.
 import logging
 import time
 from typing import TYPE_CHECKING, Callable, cast
+from collections import defaultdict
 
 import numpy as np
 from numpy.typing import NDArray
@@ -36,6 +37,10 @@ from porepy.applications.md_grids.model_geometries import (
     TwoWells3d,
 )
 from porepy.viz.data_saving_model_mixin import FractureDeformationExporting
+from porepy.applications.initialization.initialization import (
+    default_rate_tolerances,
+    initialization_pipeline,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -308,7 +313,16 @@ class GeothermalReservoirWellBCs(  # type: ignore[misc]
     """
 
 
-def set_model_params():
+def set_model_params(final_time: float = 100 * pp.DAY) -> dict:
+    """Set model parameters for the geothermal example.
+
+    Parameters:
+        final_time: Final time of the simulation.
+
+    Returns:
+        Dictionary containing model parameters.
+
+    """
     # Adjust solid values, while using default values for water.
     solid_values = cast(dict[str, float], pp.solid_values.basalt.copy())
     solid_values.update(
@@ -325,19 +339,16 @@ def set_model_params():
     )
 
     # Define time schedule for the simulation.
-    schedule = np.array([0, 5 * pp.MINUTE, 100 * pp.DAY])
+    schedule = np.array([0, 2 * pp.MINUTE, final_time])
 
     # Add initialization time interval.
-    dt_init = 10 * pp.YEAR
-    schedule += dt_init * 1.1
-    schedule = np.insert(schedule, 0, 0.0)
     # Define injection pressures as list of len = schedule.size. For other protocol
     # values, broadcasting of single values is used for simplicity. The following
     # schedule is somewhat arbitrary, but meant to represent a ramping up of injection
     # pressures over time. The initial low pressure represents a start from near
     # hydrostatic conditions.
     # We ramp up from atmospheric to operation pressure after initialisation.
-    injection_pressures = [pp.ATMOSPHERIC_PRESSURE, pp.ATMOSPHERIC_PRESSURE, 1e7, 1e7]
+    injection_pressures = [pp.ATMOSPHERIC_PRESSURE, 1e7, 1e7]
 
     # Time step control, with one interval per schedule point. The same constraint on
     # nonlinear iterations is used throughout, allowing more iterations than default
@@ -345,11 +356,8 @@ def set_model_params():
     constraint = pp.time_stepper.TargetNonlinearIterations(
         iter_min=6, iter_max=10, decrease_factor=0.5, increase_factor=1.8
     )
-    # Tailored start time steps for each interval:
-    # 0: Large time step for initialisation.
-    # 1: Small step tuned to ensure convergence as the well is opened.
-    # 2: Increase to half of the time of the main simulation.
-    dt_starts = [dt_init, 20 * pp.SECOND, 50 * pp.DAY]
+    # Tailored start time steps for each interval.
+    dt_starts = [20 * pp.SECOND, 10 * pp.DAY]
     intervals = []
     for i in range(schedule.size - 1):
         intervals.append(
@@ -357,8 +365,8 @@ def set_model_params():
                 t_start=schedule[i],
                 dt_start=dt_starts[i],
                 constraints=[constraint],
-                dt_min=pp.SECOND if i == 1 else pp.HOUR,
-                dt_max=dt_init,
+                dt_min=pp.SECOND if i == 0 else pp.HOUR,
+                dt_max=pp.YEAR,
             )
         )
 
@@ -377,8 +385,8 @@ def set_model_params():
     model_params = {
         # Set time manager.
         "time_manager": time_manager,
-        # The wells are closed during initialization and open at schedule[1].
-        "injection_start_time": schedule[1],
+        # The wells are closed during initialization and open during first interval.
+        "injection_start_time": 40 * pp.SECOND,
         # Set physical parameters.
         "lithostatic_stress_multipliers": np.array([0.8, 1.2, 1.0]),
         "injection_well_temperatures": 300.00,
@@ -398,7 +406,7 @@ def set_model_params():
         # Set geometry and meshing related parameters.
         "grid_type": "simplex",
         "meshing_arguments": {
-            "cell_size": length_scale / 5.0,
+            "cell_size": length_scale / 6.0,
             "cell_size_fracture": fracture_size * length_scale / 2.5,
         },
         "well_meshing_arguments": {
@@ -458,14 +466,55 @@ def set_solver_params() -> tuple[dict, type[pp.solvers.NewtonSolver]]:
     return solver_params, pp.solvers.ConstraintLineSearchNonlinearSolver
 
 
+def build_initialization_time_manager() -> pp.TimeManager:
+    """Helper to build time manager for initialization of geothermal example.
+
+    Returns:
+        The time manager.
+
+    """
+
+    def interval(t_start, dt_start, name, dt_max=None):
+        return pp.time_stepper.TimeInterval.create(
+            t_start=t_start,
+            dt_start=dt_start,
+            dt_max=dt_max,
+            dt_min=1.0 * pp.SECOND,
+            constraints=[pp.time_stepper.TargetNonlinearIterations()],
+            name=name,
+        )
+
+    t_1 = 1 * pp.YEAR
+    return pp.TimeManager(
+        pp.time_stepper.Schedule(
+            intervals=[
+                interval(0, t_1, "first year"),
+                interval(t_1, 5 * pp.YEAR, "to steady state"),
+            ],
+            t_end=200 * pp.YEAR,
+        )
+    )
+
+
 def run_example() -> list[pp.PorePyModel]:
     """Run the geothermal reservoir example and return the model."""
     t_0 = time.time()
     models: list[pp.PorePyModel] = []
-    model = GeothermalReservoirWellBCs(set_model_params())
+    model = GeothermalReservoirWellBCs(set_model_params(final_time=10 * pp.DAY))
     solver_params, nl_solver_class = set_solver_params()
-    nl_solver = nl_solver_class(solver_params)
-    pp.ModelRunner(model, params=solver_params, nonlinear_solver=nl_solver).run()
+    model = initialization_pipeline(
+        model,
+        nonlinear_solver=nl_solver_class(solver_params),
+        rate_tolerances=default_rate_tolerances(model),
+        residual_tolerances=defaultdict(lambda: 1e-7),
+        time_manager=build_initialization_time_manager(),
+    )
+
+    pp.ModelRunner(
+        model,
+        params={"prepare_simulation": False},
+        nonlinear_solver=nl_solver_class(solver_params),
+    ).run()
     models.append(model)
     logger.info(f"Ran geothermal example in {time.time() - t_0} seconds.")
     return models
