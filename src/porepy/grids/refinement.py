@@ -783,6 +783,9 @@ class GridSequenceFactory(abc.ABC):
         new_out_file = out_file.parent / (out_file.stem + f"_{counter}.msh")
         # Read the existing mesh from file, refine it, and write the result to a new
         gmsh.initialize()
+        # Write .msh in format 4.1; the default in Gmsh 5 (4.2) is not readable by
+        # meshio.
+        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
         gmsh.open(str(out_file))
         gmsh.model.mesh.refine()  # Refine the mesh
         gmsh.write(str(new_out_file))  # Write the result to '.msh' file
