@@ -99,7 +99,7 @@ def _run_buoyancy_model(
         "nl_convergence_criteria": {
             "res_abs": pp.solvers.ResidualBasedAbsoluteCriterion(
                 tol=residual_tolerance,
-                metric=pp.EquationBasedLebesgueMetric(model),
+                metric=pp.EquationBasedLebesgueMetric(),
             ),
         },
         "nl_divergence_criteria": {

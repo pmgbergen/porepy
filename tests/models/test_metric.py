@@ -672,7 +672,7 @@ def test_variable_lebesgue_norm_counts_each_cell_on_its_owner():
     owned = comm.owned_cells(sd)
     assert 0 < owned.sum() < sd.num_cells
     parallel = pp.VariableBasedLebesgueMetric()(
-        ones, model, model.equation_system.equation_indexer
+        ones, model, model.equation_system.variable_indexer
     )
     assert np.isclose(
         parallel["dummy_variable_x"], np.sqrt(sd.cell_volumes[owned].sum())
