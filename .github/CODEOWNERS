@@ -1,5 +1,5 @@
-# Set Ivar Stefansson, Jakub Both, and Eirik Keilegavlen as global owners
-* @keileg @IvarStefansson @jwboth
+# Set Ivar Stefansson, Yury Zabegaev, and Eirik Keilegavlen as global owners
+* @keileg @IvarStefansson @Yuriyzabegaev
 
 # Make vlipovac code owner of the docs folder
 /docs/* @vlipovac
