@@ -144,6 +144,14 @@ class NewtonSolver(NonlinearSolverBase):
         model.
 
         """
+        self._linear_system_indexers: (
+            tuple[pp.ad.VariableIndexer, pp.ad.EquationIndexer] | None
+        ) = None
+        """Indexers of the variables and equations of the last assembled linear system.
+        They describe the layout of the increment, the solution and the residual that
+        the convergence criteria are applied to. Set at :meth:`iteration`.
+
+        """
         self.solver_progressbar = DummyProgressBar()
         """The UI progress bar. By default, is a dummy object that does nothing.
         Reinitialized every Newton loop at :meth:`init_progress_bar`.
@@ -465,6 +473,7 @@ class NewtonSolver(NonlinearSolverBase):
 
         # Prepare solver for nonlinear loop.
         self.iteration_index = 0
+        self._linear_system_indexers = None
         self.convergence_criteria.reset()
 
         # Reset solver progressbar.
@@ -567,6 +576,10 @@ class NewtonSolver(NonlinearSolverBase):
             equations=active_equations, variables=active_variables
         )
         logger.debug(f"Assembled linear system in {time() - t_0:.2e} seconds.")
+        self._linear_system_indexers = (
+            linear_system.variable_indexer,
+            linear_system.equation_indexer,
+        )
 
         return self.linear_solver.solve_linear_system(linear_system)
 
@@ -609,6 +622,10 @@ class NewtonSolver(NonlinearSolverBase):
             failure = ConvergenceStatusCollection({message: ConvergenceStatus.FAILED})
             return failure, failure
 
+        # The indexers of the linear system describe the vectors checked below.
+        assert self._linear_system_indexers is not None, "iteration() must run first."
+        variable_indexer, equation_indexer = self._linear_system_indexers
+
         # Monitor convergence.
         convergence_status, divergence_status, convergence_info = check_convergence(
             convergence_criteria=self.convergence_criteria,
@@ -621,6 +638,9 @@ class NewtonSolver(NonlinearSolverBase):
                 evaluate_jacobian=False, equations=self.get_active_equations(model)
             ),
             iteration_index=self.iteration_index,
+            model=model,
+            increment_indexer=variable_indexer,
+            residual_indexer=equation_indexer,
         )
 
         # Logging and progress bar update.

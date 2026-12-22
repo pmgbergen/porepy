@@ -420,8 +420,10 @@ def _validate_steady_state(
 
     """
     failed = check_and_log_tolerances(
-        metric=pp.EquationBasedLebesgueMetric(model),
+        metric=pp.EquationBasedLebesgueMetric(),
         values=model.equation_system.assemble(evaluate_jacobian=False),
+        model=model,
+        indexer=model.equation_system.equation_indexer,
         tolerances=residual_tolerances,
         name="residual",
     )

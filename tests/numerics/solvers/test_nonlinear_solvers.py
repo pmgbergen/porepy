@@ -161,12 +161,14 @@ class MockEquationSystem:
         return pp.solvers.LinearSystem(
             matrix=csr_matrix(np.array([[1.0]])),
             rhs=np.array([1e-11]),
-            equation_indexer=pp.ad.EquationIndexer(indices={}),
-            variable_indexer=pp.ad.VariableIndexer(indices={}),
+            equation_indexer=self.equation_indexer,
+            variable_indexer=self.variable_indexer,
         )
 
 
 class MockMdg:
+    comm = pp.Communicator()
+
     def subdomains(self):
         return []
 
@@ -203,7 +205,7 @@ class MockModel:
         self.nonlinear_solver_statistics.increase_index()
 
     def before_nonlinear_iteration(self):
-        self.equation_system.residual = np.array(self.residual_history[0])
+        self.equation_system.residual = np.array([self.residual_history[0]])
         self.residual_history = self.residual_history[1:]
 
     def after_nonlinear_iteration(
@@ -241,7 +243,8 @@ class MockLinearSolver(pp.solvers.LinearSolverBase):
         self, linear_system: pp.solvers.LinearSystem
     ) -> tuple[np.ndarray, pp.solvers.LinearSolverStatus]:
         self.iteration_counter += 1
-        increment = np.array(self.nonlinear_increment_history[self.iteration_counter])
+        # A vector with one entry, like the vectors of the mock model.
+        increment = np.array([self.nonlinear_increment_history[self.iteration_counter]])
         return increment, pp.solvers.LinearSolverStatusSuccess(solve_time=0)
 
 
@@ -725,6 +728,12 @@ def test_after_nonlinear_iteration(
     # Minimal setup needed of the model statistics.
     model.nonlinear_solver_statistics.num_iterations_history = [iteration_index]
 
+    # The convergence check uses the indexers of the assembled linear system.
+    solver._linear_system_indexers = (
+        model.equation_system.variable_indexer,
+        model.equation_system.equation_indexer,
+    )
+
     # Check convergence.
     convergence_status, divergence_status = solver.after_nonlinear_iteration(
         model, model.nonlinear_increment
@@ -769,6 +778,8 @@ def test_check_convergence(
     solver = default_newton_solver()
 
     # Check convergence.
+    increment_indexer = model.equation_system.variable_indexer
+    residual_indexer = model.equation_system.equation_indexer
     convergence_status, divergence_status, convergence_info = check_convergence(
         convergence_criteria=solver.convergence_criteria,
         divergence_criteria=solver.divergence_criteria,
@@ -776,6 +787,9 @@ def test_check_convergence(
         solution=model.equation_system.get_variable_values(),
         residual=np.array([res]),
         iteration_index=iteration_index,
+        model=model,
+        increment_indexer=increment_indexer,
+        residual_indexer=residual_indexer,
     )
 
     # Check that the returned statuses match expected values
@@ -987,3 +1001,50 @@ def test_newton_supports_distributed_if_its_linear_solver_does():
     assert not pp.solvers.NewtonSolver(linear_solver=direct).supports_distributed()
     newton = pp.solvers.NewtonSolver(linear_solver=_DistributedLinearSolver())
     assert newton.supports_distributed()
+
+
+def test_vector_indexers_describe_the_active_variables_and_equations():
+    """The linear system, which the convergence criteria take the indexers from, is
+    laid out as the increment of the active variables and the residual of the active
+    equations."""
+    from porepy.applications.md_grids.model_geometries import (
+        SquareDomainOrthogonalFractures,
+    )
+
+    class Model(SquareDomainOrthogonalFractures, pp.SinglePhaseFlow):
+        pass
+
+    model = Model({"times_to_export": [], "fracture_indices": [0]})
+    model.prepare_simulation()
+    system = model.equation_system
+    # The full system variables are: [pressure, interface flux], equations are:
+    # [mass balance, interface flux balance]. Restricting to the (not square) subsystem.
+    solver = pp.solvers.NewtonSolver(
+        linear_solver=pp.solvers.LinearSolverDirect(),
+        variable_tags=[pp.solvers.DefaultVariableTags.pressure],
+        equation_tags=[pp.solvers.DefaultEquationTags.interface_darcy_flux],
+    )
+
+    linear_system = system.assemble(
+        equations=solver.get_active_equations(model),
+        variables=solver.get_active_variables(model),
+    )
+    variables = linear_system.variable_indexer
+    equations = linear_system.equation_indexer
+    pressure_dofs = sum(
+        dofs.size
+        for var, dofs in system.variable_indexer.indices.items()
+        if var.name == "pressure"
+    )
+    assert 0 < pressure_dofs < system.num_dofs()
+    assert variables.size == pressure_dofs
+
+    # The vectors that the solver assembles have the sizes that the indexers describe.
+    solution = system.get_variable_values(
+        variables=solver.get_active_variables(model), iterate_index=0
+    )
+    residual = system.assemble(
+        evaluate_jacobian=False, equations=solver.get_active_equations(model)
+    )
+    assert solution.size == variables.size
+    assert residual.size == equations.size

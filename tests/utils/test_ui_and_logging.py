@@ -12,8 +12,16 @@ mock_logger = logging.getLogger(__name__)
 
 
 class MockEquationSystem:
-    equation_indexer = pp.ad.EquationIndexer(indices={})
-    variable_indexer = pp.ad.VariableIndexer(indices={})
+    equation_indexer = pp.ad.EquationIndexer(
+        {pp.ad.EquationOnDomain("y", domain=pp.CartGrid(nx=1)): np.array([0])}
+    )
+    variable_indexer = pp.ad.VariableIndexer(
+        {
+            pp.ad.Variable(
+                "x", ndof=pp.ad.GridEntities(cells=1), domain=pp.CartGrid(nx=1)
+            ): np.array([0])
+        }
+    )
 
     def assemble(self, evaluate_jacobian: bool = True, **kwargs):
         if not evaluate_jacobian:
@@ -22,8 +30,8 @@ class MockEquationSystem:
         return pp.solvers.LinearSystem(
             matrix=csr_matrix(np.array([[1.0]])),
             rhs=np.array([1e-11]),
-            equation_indexer=pp.ad.EquationIndexer(indices={}),
-            variable_indexer=pp.ad.VariableIndexer(indices={}),
+            equation_indexer=self.equation_indexer,
+            variable_indexer=self.variable_indexer,
         )
 
     def get_variable_values(self, **kwargs) -> np.ndarray:

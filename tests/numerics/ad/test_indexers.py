@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import porepy as pp
+from porepy.applications.test_utils.mock_communicator import SecondOfTwoProcesses
 
 
 def get_domains() -> list[pp.Grid]:
@@ -464,24 +465,24 @@ def test_empty_indices(indexer_type: str):
     assert len(included) == 2
     assert len(excluded) == 1
 
-    # group_by_name FILTERS OUT empty indices.
+    # group_by_name FILTERS OUT empty indices by default.
     grouped = indexer.group_by_name()
     assert list(grouped) == ["x", "y"]
     assert len(grouped["x"]) == 1, "Only the non-empty domain."
     assert list(grouped["x"].keys())[0] == grid_0
     np.testing.assert_array_equal(list(grouped["x"].values())[0], [0, 1])
+    # Same behavior with drop_empty=True explicitly.
+    grouped = indexer.group_by_name(drop_empty=True)
+    assert list(grouped) == ["x", "y"]
+    assert len(grouped["x"]) == 1, "Only the non-empty domain."
+    assert list(grouped["x"].keys())[0] == grid_0
+    np.testing.assert_array_equal(list(grouped["x"].values())[0], [0, 1])
 
-
-class _SecondHalfOwned(pp.Communicator):
-    """Pretends to be one of two processes, owning the second half of the cells of each
-    grid. The first half is the ghost layer."""
-
-    @property
-    def size(self) -> int:
-        return 2
-
-    def owned_cells(self, grid) -> np.ndarray:
-        return np.arange(grid.num_cells) >= grid.num_cells // 2
+    # With drop_empty=False, the empty indices are kept.
+    grouped = indexer.group_by_name(drop_empty=False)
+    assert list(grouped) == ["x", "y"]
+    assert len(grouped["x"]) == 2, "Both domains."
+    assert any(dofs.size == 0 for dofs in grouped["x"].values())
 
 
 def _create_indexer_with_dofs_per_cell(
@@ -536,7 +537,7 @@ def test_owned_entries_follow_the_owned_cells(indexer_type: str, reverse: bool) 
     )
 
     # Create a "kind of parallel" communicator.
-    comm = _SecondHalfOwned()
+    comm = SecondOfTwoProcesses()
     owned = indexer.owned(comm)
     # Size should always be the same.
     assert owned.shape == (indexer.size,)
@@ -554,7 +555,7 @@ def test_owned_entries_follow_the_owned_cells(indexer_type: str, reverse: bool) 
     assert owned.sum() == expected
     # The cached mask is returned for the same communicator, a new one for another.
     assert indexer.owned(comm) is owned
-    assert indexer.owned(_SecondHalfOwned()) is not owned
+    assert indexer.owned(SecondOfTwoProcesses()) is not owned
 
 
 @pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
@@ -563,7 +564,7 @@ def test_owned_is_not_changed_by_other_indexers(indexer_type: str) -> None:
     indexer, indices = _create_indexer_with_dofs_per_cell(indexer_type, [1, 1, 1, 1])
     keys = list(indices)
     restricted = indexer.construct_restricted_indexer([keys[1], keys[3]])
-    comm = _SecondHalfOwned()
+    comm = SecondOfTwoProcesses()
     assert indexer.owned(comm).shape == (indexer.size,)
     assert restricted.owned(comm).shape == (restricted.size,)
     n1, n3 = keys[1].domain.num_cells, keys[3].domain.num_cells
@@ -587,7 +588,7 @@ def test_owned_rejects_values_that_are_not_stored_cell_by_cell(
 
     assert np.all(bad.owned(pp.Communicator()))
     with pytest.raises(ValueError, match="cell by cell"):
-        bad.owned(_SecondHalfOwned())
+        bad.owned(SecondOfTwoProcesses())
 
 
 @pytest.mark.parametrize("indexer_type", ["equation_indexer", "variable_indexer"])
@@ -603,7 +604,7 @@ def test_owned_of_operators_without_entries(indexer_type: str) -> None:
         indices[later] = indices[later] - shift
     indexer = get_indexer(indexer_type, indices=indices)
 
-    owned = indexer.owned(_SecondHalfOwned())
+    owned = indexer.owned(SecondOfTwoProcesses())
     assert owned.shape == (indexer.size,)
     # The count of dofs except the key we removed.
     expected = np.concatenate(

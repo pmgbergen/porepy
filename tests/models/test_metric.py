@@ -16,6 +16,7 @@ The tests combine simple unit tests and comparisons of norm computations for:
 
 from dataclasses import dataclass
 from typing import Literal
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -27,7 +28,8 @@ from porepy.applications.md_grids.domains import nd_cube_domain
 from porepy.applications.md_grids.model_geometries import (
     SquareDomainOrthogonalFractures,
 )
-from porepy.numerics.ad.equation_system import GridEntity
+from porepy.applications.test_utils.mock_communicator import SecondOfTwoProcesses
+from porepy.applications.test_utils.mock_metrics_helpers import mock_indexer, mock_model
 
 
 @pytest.fixture(scope="module")
@@ -55,12 +57,13 @@ def test_euclidean_metric_basic():
     """Simple unit test of EuclideanMetric - independent of models."""
     m = pp.EuclideanMetric()
     arr = np.array([3.0, 4.0])
-    assert np.isclose(m(arr)["norm"], 5.0 / np.sqrt(2))
-    assert m(np.array([]))["norm"] == 0.0
-    assert m(np.array([1.0]))["norm"] == 1.0
+    model = mock_model()
+    assert np.isclose(m(arr, model, mock_indexer(2))["norm"], 5.0 / np.sqrt(2))
+    assert m(np.array([]), model, mock_indexer(0))["norm"] == 0.0
+    assert m(np.array([1.0]), model, mock_indexer(1))["norm"] == 1.0
     for i in range(1, 10):
         arr = np.ones(i)
-        assert np.isclose(m(arr)["norm"], 1.0)
+        assert np.isclose(m(arr, model, mock_indexer(i))["norm"], 1.0)
 
 
 @pytest.mark.parametrize(
@@ -75,7 +78,10 @@ def test_euclidean_metric_on_grids(orthogonal_2d_model, assignment, expected_val
     m = pp.EuclideanMetric()
     for g in orthogonal_2d_model.mdg.subdomains():
         arr = assignment(g.num_cells)
-        assert np.isclose(m(arr)["norm"], expected_value(g.num_cells))
+        assert np.isclose(
+            m(arr, orthogonal_2d_model, mock_indexer(g.num_cells))["norm"],
+            expected_value(g.num_cells),
+        )
 
 
 @pytest.mark.parametrize(
@@ -89,7 +95,7 @@ def test_variable_based_euclidean_metric_on_grids(
     orthogonal_2d_model: pp.PorePyModel, assignment, expected_value
 ):
     """Test integration of VariableBasedEuclideanMetric in models with grids."""
-    m = pp.VariableBasedEuclideanMetric(orthogonal_2d_model)
+    m = pp.VariableBasedEuclideanMetric()
 
     # Fetch variable names and corresponding dofs for each variable block.
     variable_names = set(
@@ -110,7 +116,11 @@ def test_variable_based_euclidean_metric_on_grids(
         dummy_variable[dofs] = assignment(len(dofs))
 
     # Compute the corresponding Euclidean metric.
-    metric_values = m(dummy_variable)
+    metric_values = m(
+        dummy_variable,
+        orthogonal_2d_model,
+        orthogonal_2d_model.equation_system.variable_indexer,
+    )
 
     # Check keys
     assert set(metric_values.keys()) == variable_names
@@ -136,8 +146,12 @@ def test_variable_based_lebesgue_metric_on_grids(orthogonal_2d_model: pp.PorePyM
     dummy_variable.fill(1.0)
 
     # Compute the corresponding Lebesgue metric.
-    m = pp.VariableBasedLebesgueMetric(orthogonal_2d_model)
-    metric_values = m(dummy_variable)
+    m = pp.VariableBasedLebesgueMetric()
+    metric_values = m(
+        dummy_variable,
+        orthogonal_2d_model,
+        orthogonal_2d_model.equation_system.variable_indexer,
+    )
 
     # Manually compute expected values - L2 integral of 1 over the domain
     # (incl. dimensionality and sqrt).
@@ -188,8 +202,12 @@ def test_equation_based_euclidean_metric_on_grids(
         result[name] = expected_value(indices.size)
 
     # Compute Lebesgue metric values.
-    m = pp.EquationBasedEuclideanMetric(orthogonal_2d_model)
-    metric_values = m(dummy_residual_array)
+    m = pp.EquationBasedEuclideanMetric()
+    metric_values = m(
+        dummy_residual_array,
+        orthogonal_2d_model,
+        orthogonal_2d_model.equation_system.equation_indexer,
+    )
 
     # Make sure that the dictionaries are the same.
     deepdiff_result = DeepDiff(
@@ -223,7 +241,9 @@ class OnDomain(pp.solvers.DomainFilter):
 def test_equation_based_metric_with_restricted_indexer(
     orthogonal_2d_model: pp.PorePyModel, metric_class: type
 ):
-    """Metric must compute residual only for the given equations."""
+    """Metric computes the residual norms of the equations in the 1829
+    vector it is given,
+    which is a part of the system."""
     # Get the first 3 equations an assemble residual only for them. They are:
     # [normal contact on grid 1; normal contact on grid 2; tangential contact on grid 1]
     all_fractures = orthogonal_2d_model.mdg.subdomains(dim=1)
@@ -236,17 +256,21 @@ def test_equation_based_metric_with_restricted_indexer(
     )
 
     # Assemble and evaluate the metric.
-    metric = metric_class(
-        orthogonal_2d_model,
-        equation_tags=[
+    metric = metric_class()
+    # The indexer describes the vector given to the metric: the equations assembled
+    # above, not all equations of the model.
+    full_indexer = orthogonal_2d_model.equation_system.equation_indexer
+    indexer = full_indexer.construct_restricted_indexer_from_tags(
+        tags=[
             pp.solvers.EquationTag(name="normal_fracture_deformation_equation"),
             pp.solvers.EquationTag(
                 name="tangential_fracture_deformation_equation",
                 defined_on=OnDomain(domain=all_fractures[0]),
             ),
         ],
+        model=orthogonal_2d_model,
     )
-    norms = metric(residual)
+    norms = metric(residual, orthogonal_2d_model, indexer)
 
     # It will be only 2 norms: for normal contact (on both grids) and tangential (on a
     # single grid).
@@ -263,7 +287,8 @@ def test_equation_based_metric_with_restricted_indexer(
 def test_variable_based_metric_with_restricted_indexer(
     orthogonal_2d_model: pp.PorePyModel, metric_class: type
 ):
-    """Metric must compute solution norm only for the given variables."""
+    """Metric computes the norms of the variables in the vector it is given, which is a
+    part of the system."""
     # Get the first 3 variables an assemble residual only for them. They are:
     # [contact traction on grid 1; contact traction on grid 2; pressure on grid 0].
     variables = list(orthogonal_2d_model.equation_system.variables)[:3]
@@ -271,9 +296,12 @@ def test_variable_based_metric_with_restricted_indexer(
     solution = np.concatenate(solution)
 
     # Assemble and evaluate the metric.
-    metric = metric_class(
-        orthogonal_2d_model,
-        variable_tags=[
+    metric = metric_class()
+    # The indexer describes the vector given to the metric: the three variables
+    # evaluated above, not all variables of the model.
+    full_indexer = orthogonal_2d_model.equation_system.variable_indexer
+    indexer = full_indexer.construct_restricted_indexer_from_tags(
+        tags=[
             pp.solvers.VariableTag(name="contact_traction"),
             pp.solvers.VariableTag(
                 name="pressure",
@@ -282,8 +310,9 @@ def test_variable_based_metric_with_restricted_indexer(
                 ),
             ),
         ],
+        model=orthogonal_2d_model,
     )
-    norms = metric(solution)
+    norms = metric(solution, orthogonal_2d_model, indexer)
 
     # It will be only 2 norms: for contact traction (on both grids) and pressure.
     assert len(norms) == 2
@@ -432,7 +461,7 @@ def test_variable_based_lebesgue_metric_with_model(random_polynomial_setup):
     # Evaluate the numerical norm using the VariableBasedLebesgueMetric.
     model = DummyModel()
     model.prepare_simulation()
-    m_var = pp.VariableBasedEuclideanMetric(model)
+    m_var = pp.VariableBasedEuclideanMetric()
 
     # Use cell centers to define the polynomial expression.
     assert len(model.mdg.subdomains()) == 1
@@ -452,7 +481,9 @@ def test_variable_based_lebesgue_metric_with_model(random_polynomial_setup):
     variable_array[variable_x_index] = polynomial_expression
 
     # Compute the Lebesgue norm.
-    metric_values_var = m_var(variable_array)
+    metric_values_var = m_var(
+        variable_array, model, model.equation_system.variable_indexer
+    )
     l2_norm_numerical = metric_values_var["dummy_variable_x"]
 
     # Allow for small numerical errors due to numerical integration.
@@ -476,7 +507,7 @@ def test_equation_based_lebesgue_metric_with_model(random_polynomial_setup):
         }
     )
     model.prepare_simulation()
-    m_eq = pp.EquationBasedLebesgueMetric(model)
+    m_eq = pp.EquationBasedLebesgueMetric()
 
     # Use cell centers and pass as values for the model variables.
     assert len(model.mdg.subdomains()) == 1
@@ -487,7 +518,9 @@ def test_equation_based_lebesgue_metric_with_model(random_polynomial_setup):
     # mass weighted polynomial expression, defined above.
     linear_system = model.equation_system.assemble()
     dummy_residual_array = linear_system.rhs
-    metric_values_eq = m_eq(dummy_residual_array)
+    metric_values_eq = m_eq(
+        dummy_residual_array, model, model.equation_system.equation_indexer
+    )
     l2_norm_numerical = metric_values_eq["sd_eq"]
 
     # Allow for small numerical errors due to numerical integration.
@@ -498,3 +531,172 @@ def test_equation_based_lebesgue_metric_with_model(random_polynomial_setup):
         f"""Numerical: {l2_norm_numerical} """
         f"""Analytical: {random_polynomial_setup["l2_norm_analytical"]} """
     )
+
+
+def test_metrics_read_the_blocks_by_the_layout_of_the_given_indexer(
+    orthogonal_2d_model,
+):
+    """A solver may work on a part of the system, so the vector is laid out differently
+    from the system. The metric finds the blocks by the indexer that comes with the
+    vector.
+
+    The vector has the pressures after the other variables, the opposite of the global
+    order. Entries are different for every dof, so a norm that took the entries of the
+    global layout would be different.
+
+    """
+    model = orthogonal_2d_model
+    default_indexer = model.equation_system.variable_indexer
+    pressures = [v for v in default_indexer.indices if v.name == "pressure"]
+    others = [v for v in default_indexer.indices if v.name != "pressure"]
+    assert pressures and others, "Both must be present."
+    reordered_indexer = default_indexer.construct_restricted_indexer(others + pressures)
+    values = np.arange(1.0, reordered_indexer.size + 1)
+
+    # Pressure goes first in the default indexer, but not first in the new indexer.
+    assert default_indexer.indices[pressures[0]].min() == 0
+    assert reordered_indexer.indices[pressures[0]].min() != 0
+
+    norms = pp.VariableBasedEuclideanMetric()(values, model, reordered_indexer)
+
+    # Assert that results are correct for each variable name, so the metric respected
+    # the rearranged indexer.
+    for name in [v.name for v in others + pressures]:
+        dofs = np.concatenate(
+            [
+                reordered_indexer.indices[v]
+                for v in reordered_indexer.indices
+                if v.name == name
+            ]
+        )
+        assert np.isclose(
+            norms[name], np.linalg.norm(values[dofs]) / np.sqrt(dofs.size)
+        )
+
+
+# ! ---- Metrics on a partitioned grid ---- !
+
+
+def test_euclidean_norm_is_that_of_the_whole_vector():
+    """The norm combines the owned entries of all processes, and does not see ghosts.
+
+    The vector is [1, 2, 3, 4], the process owns the last two entries, the other one
+    the first two. The ghost entries of this process hold garbage.
+
+    """
+    comm = SecondOfTwoProcesses(others=[1.0**2 + 2.0**2, 2])
+    values = np.array([np.nan, 1e10, 3.0, 4.0])
+    model = mock_model(comm)
+    norm = pp.EuclideanMetric()(values, model, mock_indexer(4))["norm"]
+    assert np.isclose(norm, np.linalg.norm([1.0, 2.0, 3.0, 4.0]) / 2)
+    # The sum of squares and the size, one reduction each, in this order.
+    assert comm.calls == ["sum", "sum"]
+
+
+def test_euclidean_norm_of_a_process_without_entries():
+    """A process may own nothing, e.g. of a fracture. It takes part, and the norm is
+    that of the entries of the others."""
+    comm = SecondOfTwoProcesses(others=[25.0, 1])
+    model = mock_model(comm)
+    norm = pp.EuclideanMetric()(np.zeros(0), model, mock_indexer(0))["norm"]
+    assert np.isclose(norm, 5.0)
+    assert comm.calls == ["sum", "sum"]
+    # Nowhere any entries: the norm is zero, there is nothing to divide by.
+    metric = pp.EuclideanMetric()
+    model = mock_model(SecondOfTwoProcesses())
+    assert metric(np.zeros(0), model, mock_indexer(0))["norm"] == 0
+
+
+def _two_names_indexer(has_b: bool) -> pp.ad.VariableIndexer:
+    """Variables "a" and "b". "b" has no entries on this process if requested."""
+    grid = pp.CartGrid([2, 1])
+    one_dof = pp.ad.GridEntities(cells=1)
+    return pp.ad.VariableIndexer(
+        {
+            pp.ad.Variable("a", one_dof, grid): np.array([0, 1]),
+            pp.ad.Variable("b", one_dof, grid): (
+                np.array([2, 3]) if has_b else np.zeros(0, dtype=int)
+            ),
+        }
+    )
+
+
+def _calls_of_norms_by_name(has_b: bool) -> list[str]:
+    """Reductions of this process, for names "a" and "b", of which the other process
+    has entries of both, and this one has entries of "b" only if requested."""
+    # Per name: number of entries of the other process, its sum of squares and its
+    # number of entries.
+    comm = SecondOfTwoProcesses(others=[1, 1.0, 1, 1, 1.0, 1])
+    indexer = _two_names_indexer(has_b=has_b)
+    model = mock.MagicMock()
+    model.mdg = pp.MixedDimensionalGrid(comm)
+    norms = pp.VariableBasedEuclideanMetric()(np.ones(indexer.size), model, indexer)
+    assert set(norms) == {"a", "b"}
+    return comm.calls
+
+
+def test_norms_by_name_take_part_in_the_same_reductions_on_all_processes():
+    """If processes made different numbers of reductions, a run would hang. So a process
+    without entries of a name reduces as much as one with entries, if another process
+    has entries of it."""
+    assert _calls_of_norms_by_name(True) == _calls_of_norms_by_name(False)
+    assert len(_calls_of_norms_by_name(False)) > 0
+
+
+def test_norms_by_name_leave_out_names_without_entries_anywhere():
+    """If the variable DoFs are empty on all ranks, the metric does not include it."""
+    comm = SecondOfTwoProcesses()
+    indexer = _two_names_indexer(has_b=False)
+    model = mock.MagicMock()
+    model.mdg = pp.MixedDimensionalGrid(comm)
+    norms = pp.VariableBasedEuclideanMetric()(np.ones(indexer.size), model, indexer)
+    assert set(norms) == {"a"}
+
+
+def test_variable_lebesgue_norm_counts_each_cell_on_its_owner():
+    """The L2 norm of 1 is the root of the volume of the domain. With ghost cells it
+    must still be that of the owned cells only, so that the processes add up to the
+    whole domain."""
+    model = DummyModel()
+    model.prepare_simulation()
+    sd = model.mdg.subdomains()[0]
+    ones = np.ones(model.equation_system.num_dofs())
+
+    serial = pp.VariableBasedLebesgueMetric()(
+        ones, model, model.equation_system.variable_indexer
+    )
+    assert np.isclose(serial["dummy_variable_x"], np.sqrt(sd.cell_volumes.sum()))
+
+    comm = SecondOfTwoProcesses()
+    model.mdg.comm = comm
+    owned = comm.owned_cells(sd)
+    assert 0 < owned.sum() < sd.num_cells
+    parallel = pp.VariableBasedLebesgueMetric()(
+        ones, model, model.equation_system.equation_indexer
+    )
+    assert np.isclose(
+        parallel["dummy_variable_x"], np.sqrt(sd.cell_volumes[owned].sum())
+    )
+
+
+def test_equation_lebesgue_norm_counts_each_cell_on_its_owner():
+    """The L2 norm of a residual field of density 1 is the cell volumes. With ghost
+    cells it must still be that of the owned cells only, so that the processes add up to
+    the whole domain."""
+    model = DummyModel()
+    model.prepare_simulation()
+    sd = model.mdg.subdomains()[0]
+    indexer = model.equation_system.equation_indexer
+    # The only equation, "sd_eq", has one value per cell of the subdomain.
+    assert indexer.size == sd.num_cells
+    residual = sd.cell_volumes.copy()
+
+    serial = pp.EquationBasedLebesgueMetric()(residual, model, indexer)
+    assert np.isclose(serial["sd_eq"], np.sqrt(sd.cell_volumes.sum()))
+
+    comm = SecondOfTwoProcesses()
+    model.mdg.comm = comm
+    owned = comm.owned_cells(sd)
+    assert 0 < owned.sum() < sd.num_cells
+    parallel = pp.EquationBasedLebesgueMetric()(residual, model, indexer)
+    assert np.isclose(parallel["sd_eq"], np.sqrt(sd.cell_volumes[owned].sum()))

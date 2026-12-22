@@ -10,11 +10,39 @@ from porepy.numerics.solvers.convergence_check import ConvergenceStatus
 from porepy.numerics.solvers.nonlinear_solvers import NonlinearSolverStatus
 
 
+def _make_var(name: str):
+    """Create a variable for tests in this file."""
+    return pp.ad.Variable(
+        name=name, ndof=pp.ad.GridEntities(cells=1), domain=pp.CartGrid(1)
+    )
+
+
+def _make_eq(name: str):
+    """Create an equation for tests in this file."""
+    return pp.ad.EquationOnDomain(name=name, domain=pp.CartGrid(1))
+
+
+# Variables and equations for the tests.
+variables_a = [_make_var(name) for name in ["a1", "a2", "a3"]]
+variables_b = [_make_var(name) for name in ["b1", "b2"]]
+variables_c = [_make_var(name) for name in ["c1"]]
+equations_a = [_make_eq(name) for name in ["A1"]]
+equations_b = [_make_eq(name) for name in ["B1", "B2", "B3"]]
+equations_c = [_make_eq(name) for name in ["C1", "C2"]]
+
+
 class MockEquationSystem:
     """Equation-system mock with an empty solution and residual vectors."""
 
     variables = []
-    equation_indexer = pp.ad.EquationIndexer(indices={})
+    # All equations and variables are registered with empty dofs, which corresponds the
+    # mock methods below.
+    equation_indexer = pp.ad.EquationIndexer(
+        {eq: np.zeros(0, dtype=int) for eq in equations_a + equations_b + equations_c}
+    )
+    variable_indexer = pp.ad.VariableIndexer(
+        {var: np.zeros(0, dtype=int) for var in variables_a + variables_b + variables_c}
+    )
 
     def get_variable_values(self, variables, iterate_index):
         return np.zeros(0)
@@ -44,18 +72,6 @@ class MockFailure(pp.solvers.NonlinearSolverStatusFailed):
 
     def number_of_iterations(self) -> int:
         return 1
-
-
-def _make_var(name: str):
-    """Create a variable for tests in this file."""
-    return pp.ad.Variable(
-        name=name, ndof=pp.ad.GridEntities(cells=1), domain=pp.CartGrid(1)
-    )
-
-
-def _make_eq(name: str):
-    """Create an equation for tests in this file."""
-    return pp.ad.EquationOnDomain(name=name, domain=pp.CartGrid(1))
 
 
 class MockInnerSolver(pp.solvers.NonlinearSolverBase):
@@ -90,15 +106,6 @@ class MockInnerSolver(pp.solvers.NonlinearSolverBase):
             return MockFailure()
 
 
-# Variables and equations for the tests.
-variables_a = [_make_var(name) for name in ["a1", "a2", "a3"]]
-variables_b = [_make_var(name) for name in ["b1", "b2"]]
-variables_c = [_make_var(name) for name in ["c1"]]
-equations_a = [_make_eq(name) for name in ["A1"]]
-equations_b = [_make_eq(name) for name in ["B1", "B2", "B3"]]
-equations_c = [_make_eq(name) for name in ["C1", "C2"]]
-
-
 class MockConvergenceCriterion(pp.solvers.ConvergenceCriterion):
     """Convergence criterion mock that succeeds after a prescribed count."""
 
@@ -124,6 +131,7 @@ def test_failing_sequential_solver(divergence_criteria_provided: bool):
     """Test sequential solver failure when outer convergence is not reached."""
     max_iter = 5
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
     solver = pp.solvers.SequentialNonlinearSolver(
         max_iterations=max_iter,
@@ -166,6 +174,7 @@ def test_sequential_solver_failing_subsolvers():
     """Test outer convergence despite a failing subsolver."""
     iters_to_converge = 3
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
     solver = pp.solvers.SequentialNonlinearSolver(
         subsolvers=[
@@ -238,6 +247,7 @@ def test_active_equations_variables(
         ],
     )
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
 
     # Expected equations and variables should be non-duplicating lists with preserved

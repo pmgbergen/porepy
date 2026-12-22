@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 import porepy as pp
+from porepy.applications.test_utils.mock_metrics_helpers import mock_indexer
 from porepy.applications.initialization.steady_state_early_stop import (
     SteadyStateEarlyStopCriterion,
     SteadyStateModelRunnerSuccess,
@@ -22,13 +23,19 @@ from porepy.applications.initialization.steady_state_early_stop import (
 def mock_model(state: np.ndarray, residual: np.ndarray, time: float) -> MagicMock:
     """Model with two variables "a" and "b" of one dof each and one equation "eq"."""
     model = MagicMock()
-    model.equation_system.variable_indexer.group_by_name.return_value = {
-        "a": {"grid": np.array([0])},
-        "b": {"grid": np.array([1])},
-    }
-    model.equation_system.equation_indexer.group_by_name.return_value = {
-        "eq": {"grid": np.array([0, 1])}
-    }
+    model.mdg = pp.MixedDimensionalGrid()
+    # Variable "a" in cell 0 and "b" in cell 1, and one equation in both cells.
+    cell_0, cell_1, two_cells = pp.CartGrid(1), pp.CartGrid(1), pp.CartGrid(2)
+    one_dof = pp.ad.GridEntities(cells=1)
+    model.equation_system.variable_indexer = pp.ad.VariableIndexer(
+        {
+            pp.ad.Variable("a", one_dof, cell_0): np.array([0]),
+            pp.ad.Variable("b", one_dof, cell_1): np.array([1]),
+        }
+    )
+    model.equation_system.equation_indexer = pp.ad.EquationIndexer(
+        {pp.ad.EquationOnDomain("eq", two_cells): np.array([0, 1])}
+    )
     model.equation_system.get_variable_values.return_value = state
     model.equation_system.assemble.return_value = residual
     model.time_manager.time = time
@@ -39,16 +46,14 @@ def tolerances(rate: float, residual: float, **kwargs):
     """Criterion with the same tolerance for all variables and for the equation.
 
     The metrics are the Euclidean ones, since the default Lebesgue metric of the
-    residual needs real grids. The metrics only read the indexers, which are the same in
-    all mock models.
+    residual needs real grids.
 
     """
-    metric_model = mock_model(np.zeros(2), np.zeros(2), 0)
     return SteadyStateEarlyStopCriterion(
         rate_tolerances={"a": rate, "b": rate},
         residual_tolerances={"eq": residual},
-        variable_rate_metric=pp.VariableBasedEuclideanMetric(metric_model),
-        residual_metric=pp.EquationBasedEuclideanMetric(metric_model),
+        variable_rate_metric=pp.VariableBasedEuclideanMetric(),
+        residual_metric=pp.EquationBasedEuclideanMetric(),
         **kwargs,
     )
 
@@ -101,13 +106,27 @@ def test_rate_uses_previous_call():
 def test_check_and_log_tolerances(caplog):
     """Returns the norms which are not below the tolerance, and logs all."""
     values = np.array([3.0, 4.0])  # Norm is 5 / sqrt(2).
+    model = mock_model(values, values, 0)
     with caplog.at_level(logging.INFO):
         failed = check_and_log_tolerances(
-            pp.EuclideanMetric(), values, {"norm": 1.0}, "rate"
+            pp.EuclideanMetric(),
+            values,
+            model,
+            mock_indexer(2),
+            {"norm": 1.0},
+            "rate",
         )
     assert failed == {"norm": pytest.approx(5 / np.sqrt(2))}
     assert "rate" in caplog.text
 
     assert (
-        check_and_log_tolerances(pp.EuclideanMetric(), values, {"norm": 10}, "") == {}
+        check_and_log_tolerances(
+            pp.EuclideanMetric(),
+            values,
+            model,
+            mock_indexer(2),
+            {"norm": 10},
+            "",
+        )
+        == {}
     )
