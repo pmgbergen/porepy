@@ -12,6 +12,7 @@ class _Model:
 
     def __init__(self, comm: pp.Communicator) -> None:
         self.mdg = pp.MixedDimensionalGrid(comm)
+        """Mixed-dimensional grid without grids. It supplies the communicator."""
 
 
 def mock_model(comm: Optional[pp.Communicator] = None) -> pp.PorePyModel:

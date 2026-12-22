@@ -11,18 +11,18 @@ This includes:
 
 Note on mypy ignore:
 
-Criteria need different arguments: for example, `MaxIterationsCriterion` needs
-`num_iterations`, and `RelativeDivergenceCriterion` needs `reference`. Each
+Criteria need different arguments: for example, ``MaxIterationsCriterion`` needs
+``num_iterations``, and ``RelativeDivergenceCriterion`` needs ``reference``. Each
 criterion declares the keyword-only arguments it requires and ignores the rest
-through `**kwargs`. The abstract base classes `ConvergenceCriterion` and
-`DivergenceCriterion` therefore accept arbitrary keyword arguments, which
-deliberately breaks the Liskov Substitution Principle, and mypy's `override`
+through ``**kwargs``. The abstract base classes ``ConvergenceCriterion`` and
+``DivergenceCriterion`` therefore accept arbitrary keyword arguments, which
+deliberately breaks the Liskov Substitution Principle, and mypy's ``override``
 check is disabled for this module for this reason.
 
 The alternative is to pass a single dict or data structure and validate it by hand
 in every criterion, raising errors for missing entries. That would behave the same
 way, so we delegate the validation to the Python interpreter: a missing required
-keyword raises a `TypeError`.
+keyword raises a ``TypeError``.
 
 """
 
@@ -230,8 +230,8 @@ class ConvergenceCriterion(ABC):
         """Check convergence.
 
         Parameters:
-            kwargs: Quantities to check for convergence. A criterion takes those that it
-                needs and ignores the others.
+            **kwargs: Quantities to check for convergence. A criterion takes those that
+                it needs and ignores the others.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -253,8 +253,8 @@ class DivergenceCriterion(ABC):
         """Check convergence.
 
         Parameters:
-            kwargs: Quantities to check for convergence. A criterion takes those that it
-                needs and ignores the others.
+            **kwargs: Quantities to check for convergence. A criterion takes those that
+                it needs and ignores the others.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -281,7 +281,7 @@ class ConvergenceCriteria(dict[str, ConvergenceCriterion]):
         """Check convergence using all criteria in the collection.
 
         Parameters:
-            kwargs: Quantities for the convergence checks.
+            **kwargs: Quantities for the convergence checks.
 
         Returns:
             tuple[ConvergenceStatusCollection, dict]: Convergence statuses with the
@@ -310,7 +310,7 @@ class DivergenceCriteria(dict[str, DivergenceCriterion]):
         """Check convergence using all criteria in the collection.
 
         Parameters:
-            kwargs: Quantities for the divergence checks.
+            **kwargs: Quantities for the divergence checks.
 
         Returns:
             ConvergenceStatusCollection: Divergence statuses of the non-linear iteration
@@ -339,7 +339,7 @@ class NanDivergenceCriterion(DivergenceCriterion):
         Parameters:
             model: The PorePy model.
             value: The value to check for NaN values.
-            kwargs: Other quantities, not used.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -386,7 +386,7 @@ class AbsoluteConvergenceCriterion(AbsoluteCriterion, ConvergenceCriterion):
             model: The PorePy model.
             indexer: Describes the layout of ``value``.
             value: The value to check for convergence.
-            kwargs: Other quantities, not used.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of
@@ -417,7 +417,7 @@ class AbsoluteDivergenceCriterion(AbsoluteCriterion, DivergenceCriterion):
             model: The PorePy model.
             indexer: Describes the layout of ``value``.
             value: The value to check for divergence.
-            kwargs: Other quantities, not used.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -506,7 +506,7 @@ class RelativeConvergenceCriterion(RelativeCriterion, ConvergenceCriterion):
             indexer: Describes the layout of ``value`` and ``reference``.
             value: The value to check for convergence.
             reference: The reference value, of the same layout as ``value``.
-            kwargs: Other quantities, not used.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -567,7 +567,7 @@ class RelativeDivergenceCriterion(RelativeCriterion, DivergenceCriterion):
             indexer: Describes the layout of ``value`` and ``reference``.
             value: The value to check for divergence.
             reference: The reference value, of the same layout as ``value``.
-            kwargs: Other quantities, not used.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -649,7 +649,7 @@ class CombinedConvergenceCriterion(CombinedCriterion, ConvergenceCriterion):
             indexer: Describes the layout of ``value`` and ``reference``.
             value: The value to check for convergence.
             reference: The reference value, of the same layout as ``value``.
-            kwargs: Other quantities, not used.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -696,7 +696,7 @@ class CombinedDivergenceCriterion(CombinedCriterion, DivergenceCriterion):
             indexer: Describes the layout of ``value`` and ``reference``.
             value: The value to check for divergence.
             reference: The reference value, of the same layout as ``value``.
-            kwargs: Other quantities, not used.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -733,6 +733,7 @@ class IncrementBasedNanCriterion(NanDivergenceCriterion):
         Parameters:
             increment: Nonlinear increment to check for NaN values.
             model: The PorePy model, for the communicator of its grid.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -756,6 +757,7 @@ class ResidualBasedNanCriterion(NanDivergenceCriterion):
         Parameters:
             residual: Residual to check for NaN values.
             model: The PorePy model, for the communicator of its grid.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -781,6 +783,7 @@ class IncrementBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
             increment: Nonlinear increment to check for divergence.
             model: The PorePy model.
             increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -806,6 +809,7 @@ class ResidualBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
             residual: Residual to check for divergence.
             model: The PorePy model.
             residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -834,6 +838,7 @@ class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
             reference_increment: Reference increment for relative divergence.
             model: The PorePy model.
             increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -866,6 +871,7 @@ class ResidualBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
             reference_residual: Reference residual for relative divergence.
             model: The PorePy model.
             residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -896,6 +902,7 @@ class IncrementBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
             increment: Nonlinear increment to check for convergence.
             model: The PorePy model.
             increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -924,6 +931,7 @@ class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
             reference_increment: Reference increment for relative convergence.
             model: The PorePy model.
             increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -955,6 +963,7 @@ class ResidualBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
             residual: Residual to check for convergence.
             model: The PorePy model.
             residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -983,6 +992,7 @@ class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
             reference_residual: Reference residual for relative convergence.
             model: The PorePy model.
             residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -1016,6 +1026,7 @@ class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
             reference_increment: Reference increment for relative convergence.
             model: The PorePy model.
             increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -1049,6 +1060,7 @@ class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
             reference_residual: Reference residual for relative convergence.
             model: The PorePy model.
             residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -1082,6 +1094,7 @@ class IncrementBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
             reference_increment: Reference increment for relative divergence.
             model: The PorePy model.
             increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -1114,6 +1127,7 @@ class ResidualBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
             reference_residual: Reference residual for relative divergence.
             model: The PorePy model.
             residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -1142,6 +1156,7 @@ class MaxIterationsCriterion(DivergenceCriterion):
 
         Parameters:
             num_iterations: Current number of iterations.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.

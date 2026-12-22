@@ -62,8 +62,8 @@ def _normalized_euclidean_norm(
         values: The entries of the array. If running with MPI, only the entities owned
             by this process.
         comm: The communicator of the grid.
-        global_size: The size of `values` over all the distributed array. If not passed,
-            computed in place by one extra reduction.
+        global_size: The size of ``values`` over all the distributed array. If not
+            passed, computed in place by one extra reduction.
 
     Returns:
         Normalized norm of the whole array. Zero if it is empty.
@@ -80,7 +80,8 @@ def _norms_by_name(
 ) -> dict[str, float]:
     """Normalized Euclidean norm of each variable or equation block.
 
-    MPI: The norms of the whole distributed arrays are computed (collective).
+    MPI: The norms of the whole distributed arrays are computed (collective). For n
+    names, this makes 2n collective reductions.
 
     Parameters:
         values: A vector of variables or equations. If running with MPI, only the
@@ -92,10 +93,6 @@ def _norms_by_name(
         Dictionary mapping each name to the norm of its block. A name that has no
         entries on any process is left out.
 
-    Performance note:
-        For n keys `indexer.group_by_name(drop_empty=False)`, this function results in
-        n collective reductions.
-
     """
     comm = model.mdg.comm
     owned = indexer.owned(comm)
@@ -104,11 +101,18 @@ def _norms_by_name(
     # still takes part in the reductions for the fracture unknowns.
     for name, domains in indexer.group_by_name(drop_empty=False).items():
         dofs = np.concatenate(list(domains.values()))
-        size = comm.sum(dofs.size)
+        # Filtering out ghost entries.
+        # Example step by step:
+        # values = [5.5, 9.1, 2.2, 1.3, 4.9, 1.4]
+        # owned  = [F,   T,   T,   F,   T,   T  ]
+        # dofs   = [1, 2, 3]
+        # owned[dofs]        -> [T, T, F]
+        # dofs[owned[dofs]]  -> [2, 3]
+        # values[[1, 2]]     -> [2.2, 1.3]
+        owned_part = values[dofs[owned[dofs]]]
+        size = comm.sum(owned_part.size)
         if size > 0:
-            norms[name] = _normalized_euclidean_norm(
-                values[dofs[owned[dofs]]], comm, global_size=size
-            )
+            norms[name] = _normalized_euclidean_norm(owned_part, comm, global_size=size)
     return norms
 
 

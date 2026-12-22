@@ -82,7 +82,7 @@ PR 1748: Refactor time-step control with interval-based scheduling and extensibl
 
 ### Breaking changes
 PR 1887: Signatures of Metrics and ConvergenceCriteria changed with no backward
-    compatability. Metrics restricted by tags must instead be given the indexer of the
+    compatibility. Metrics restricted by tags must instead be given the indexer of the
     restricted vector.
 PR 1852: MAINT: Apply lithostatic stress at initial time. Breaks code using
     LithostaticBoundaryStressValues and relying on compaction from an unstressed state.
