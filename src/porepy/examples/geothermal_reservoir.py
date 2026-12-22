@@ -254,10 +254,6 @@ class WellBoundaryConditions(WellScheduleMixin):
     `ThermalGradientBoundaryTemperatureValues`.
     """
 
-    if TYPE_CHECKING:
-        well_names: list[str]
-        """List of well tags, e.g. ['injection_well', 'production_well']."""
-
     def bc_values_pressure(self, bg: pp.BoundaryGrid) -> np.ndarray:
         """Return boundary values for pressure on all boundaries.
 
@@ -272,8 +268,7 @@ class WellBoundaryConditions(WellScheduleMixin):
         # mixin class.
         values = super().bc_values_pressure(bg)  # type: ignore[misc]
         if self.is_well_grid(sd):
-            well = self.well_network.wells[sd.well_num]
-            well_tag = well.tags["well_name"]
+            well_tag = self.parent_well_tag(sd)
             # Find indices of the well boundary sides.
             domain_sides = self.domain_boundary_sides(bg)
             # The top of the domain is '.top' in 3d, '.north' in 2d.
@@ -296,7 +291,7 @@ class WellBoundaryConditions(WellScheduleMixin):
         sd = bg.parent
         values = super().bc_values_temperature(bg)  # type: ignore[misc]
         if self.is_well_grid(sd):
-            well_tag = self.well_names[sd.well_num]
+            well_tag = self.parent_well_tag(sd)
             # Find indices of the well boundary sides.
             domain_sides = self.domain_boundary_sides(bg)
             inds = domain_sides.top if self.nd == 3 else domain_sides.north
