@@ -4,6 +4,7 @@ topological information on the bucket, and pickling and unpickling of buckets.
 
 import pickle
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pytest
@@ -22,6 +23,7 @@ class MockGrid(pp.CartGrid):
         num_cells=0,
         num_faces=0,
         num_nodes=0,
+        id=None,  # Consumed by Grid.__new__; accepted here so __init__ does not fail.
     ):
         # Use at least 2 to enable geometry computation
         nx = [2 for _ in range(dim)]
@@ -39,7 +41,9 @@ class MockGrid(pp.CartGrid):
         return self.box
 
 
-def mock_mortar_grid(sd_primary: pp.Grid, sd_secondary: pp.Grid) -> pp.MortarGrid:
+def mock_mortar_grid(
+    sd_primary: pp.Grid, sd_secondary: pp.Grid, id: Optional[int] = None
+) -> pp.MortarGrid:
     """Construct mock mortar grid.
 
     Ordering may matter, as dimension is determined from sd_secondary.
@@ -49,6 +53,8 @@ def mock_mortar_grid(sd_primary: pp.Grid, sd_secondary: pp.Grid) -> pp.MortarGri
             Grid representing primary subdomain.
         sd_secondary:
             Grid representing secondary subdomain.
+        id:
+            Optional explicit ID of the mortar grid. If None, a unique ID is assigned.
 
     Returns:
         MortarGrid for the interface between the two subdomains.
@@ -64,7 +70,9 @@ def mock_mortar_grid(sd_primary: pp.Grid, sd_secondary: pp.Grid) -> pp.MortarGri
 
     array[ind, np.arange(sd_secondary.num_cells)] = 1
     map = sps.csc_matrix(array)
-    mg = pp.MortarGrid(sd_secondary.dim, {"left": sd_secondary}, primary_secondary=map)
+    mg = pp.MortarGrid(
+        sd_secondary.dim, {"left": sd_secondary}, primary_secondary=map, id=id
+    )
     return mg
 
 
@@ -117,6 +125,28 @@ def test_add_same_interface_twice():
     mdg.add_interface(intf_01, (sd_1, sd_0), None)
     with pytest.raises(ValueError):
         mdg.add_interface(intf_01, (sd_1, sd_0), None)
+
+
+def test_add_subdomains_duplicate_id():
+    # Two distinct grids sharing an ID. Should raise an exception.
+    mdg = pp.MixedDimensionalGrid()
+    mdg.add_subdomains(MockGrid(1, id=42))
+    with pytest.raises(ValueError, match="not unique"):
+        mdg.add_subdomains(MockGrid(1, id=42))
+    assert len(mdg.subdomains()) == 1
+
+
+def test_add_interface_duplicate_id():
+    # Two distinct interfaces sharing an ID. Should raise an exception.
+    mdg = pp.MixedDimensionalGrid()
+    sd_0 = MockGrid(1)
+    sd_1 = MockGrid(1)
+    sd_2 = MockGrid(1)
+    mdg.add_subdomains([sd_0, sd_1, sd_2])
+    mdg.add_interface(mock_mortar_grid(sd_1, sd_0, id=7), (sd_1, sd_0), None)
+    with pytest.raises(ValueError, match="not unique"):
+        mdg.add_interface(mock_mortar_grid(sd_2, sd_0, id=7), (sd_2, sd_0), None)
+    assert len(mdg.interfaces()) == 1
 
 
 def test_dimension_ordering_interfaces():
