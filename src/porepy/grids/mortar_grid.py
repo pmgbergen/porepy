@@ -74,7 +74,7 @@ class MortarGrid:
 
             Identifier of the grid. By default, the next value of the class counter is
             used. A given id must be unique among the interfaces of the
-            mixed-dimensional grid; this is not checked.
+            mixed-dimensional grid; this is checked in the MDG.
 
     Raises:
         ValueError: If ``dim==3`` , The mortar grid can not be three-dimensional.

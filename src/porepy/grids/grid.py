@@ -60,7 +60,7 @@ class Grid:
 
             Identifier of the grid. By default, the next value of the class counter is
             used. A given id must be unique among the subdomains of the
-            mixed-dimensional grid; this is not checked.
+            mixed-dimensional grid; this is checked in the MDG.
 
     Raises:
         ValueError: If the cell_faces are not consistently oriented.
