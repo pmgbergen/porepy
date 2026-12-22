@@ -241,8 +241,7 @@ class OnDomain(pp.solvers.DomainFilter):
 def test_equation_based_metric_with_restricted_indexer(
     orthogonal_2d_model: pp.PorePyModel, metric_class: type
 ):
-    """Metric computes the residual norms of the equations in the 1829
-    vector it is given,
+    """Metric computes the residual norms of the equations in the vector it is given,
     which is a part of the system."""
     # Get the first 3 equations an assemble residual only for them. They are:
     # [normal contact on grid 1; normal contact on grid 2; tangential contact on grid 1]
