@@ -10,12 +10,12 @@ import pytest
 
 import porepy as pp
 import porepy.applications.md_grids.model_geometries
-from porepy.applications.discretizations.flux_discretization import FluxDiscretization
 from porepy.applications.test_utils import well_models
 from porepy.examples.geothermal_reservoir import (
     GeothermalReservoirWellBCs,
     NeumannWellBCsBeforeInjection,
     WellBoundaryConditions,
+    initialize,
     set_model_params,
     set_solver_params,
 )
@@ -146,14 +146,10 @@ def test_well_bcs_temperature(well_bc_model):
 
 
 @pytest.mark.skipped(reason="slow")
-def test_geothermal_reservoir():
+def test_geothermal_reservoir(tmp_path):
     """This is a slow integration test, which runs the whole model with realistic
-    parameters in a relatively coarse grid (~5k dofs total). The tests ensures that:
-    Initialization in the porous medium:
-        - pressure equilibrates
-        - temperature equilibrates
-        - displacement equilibrates
-    - Injection well and adjuscent fracture:
+    parameters in a relatively coarse grid. The tests ensures that:
+    - Injection well and adjacent fracture:
         - pressure increases
         - temperature decreases
     - Production well and adjuscent fracture:
@@ -165,80 +161,15 @@ def test_geothermal_reservoir():
 
     # Get the model parameteres as defined in the example. Compared to that setup, we
     # will introduce some simplifications to speed up the test:
-    # - The injection schedule and simulation time are shortened and simplified.
-    # - The grid is coarser.
-    # - Diffusive terms are discretized using TPFA instead of MPFA.
-    # - Boundary conditions for the injection well are changed to make testing of flow
-    #   in the well more reliable.
-    model_params = set_model_params()
-
-    # The model setup is mostly copied from porepy/examples/geothermal_reservoir.py
-
-    # Initial time step. Note that the tests check near-equality between the final two
-    # time steps of the initialization phase. Hence dt_init, INITIALIZATION_LENGTH and
-    # the TimeManager should be set up such that the system is in equilibrium no later
-    # than the penultimate time step. This is verified below.
-    # The initialization phase is run for INITIALIZATION_LENGTH, with a checkpoint
-    # before the end.
-    INITIALIZATION_LENGTH = 50 * pp.YEAR
-    dt_init = INITIALIZATION_LENGTH - pp.DAY
-    schedule = np.array(
-        [
-            0,  # Initialization, wells are off.
-            dt_init,  # Checkpoint at the end of initialization.
-            INITIALIZATION_LENGTH,  # Initialization done, wells start pumping.
-            INITIALIZATION_LENGTH + 100 * pp.SECOND,  # Simulation ends.
-        ]
-    )
-
-    # Injection pressure schedule, its size == schedule.size
-    injection_pressures = [1e5, 1e5, 1e5, 5e5]  # [Pa]
-    constraint = pp.time_stepper.TargetNonlinearIterations(
-        iter_min=6, iter_max=10, decrease_factor=0.5, increase_factor=1.8
-    )
-    dt_starts = [dt_init, pp.YEAR, 100 * pp.SECOND]
-    intervals = []
-    for i in range(schedule.size - 1):
-        intervals.append(
-            pp.time_stepper.TimeInterval.create(
-                t_start=schedule[i],
-                dt_start=dt_starts[i],
-                constraints=[constraint],
-                dt_min=pp.SECOND if i == 2 else pp.DAY,
-                dt_max=dt_init,
-            )
-        )
-
-    time_manager = pp.TimeManager(
-        schedule=pp.time_stepper.Schedule(intervals=intervals, t_end=schedule[-1])
-    )
-    length_scale = model_params["length_scale"]
-    fracture_size = model_params["fracture_size"]
+    # - The simulation time is shortened to 100 seconds of operation after the ramp up
+    #   of the injection pressure.
+    # The model is initialized to a steady state as in the example.
+    model_params = set_model_params(final_time=2 * pp.MINUTE + 100 * pp.SECOND)
 
     # Define model parameters.
-    model_params.update(
-        {
-            "darcy_flux_discretization": "tpfa",
-            "fourier_flux_discretization": "tpfa",
-            # Set time manager.
-            "time_manager": time_manager,
-            "injection_start_time": INITIALIZATION_LENGTH,
-            # Set physical parameters.
-            "injection_well_temperatures": 250.00,
-            "injection_well_pressures": injection_pressures,
-            # Set geometry and meshing related parameters.
-            "meshing_arguments": {
-                "cell_size": length_scale / 4.0,
-                "cell_size_fracture": fracture_size * length_scale * 0.7,
-                "background_transition_multiplier": 6.0,
-            },
-        }
-    )
+    model_params.update({"folder_name": tmp_path})
 
     # Data saved in the simulation for the test.
-    pressure_data_initialization = []
-    temperature_data_initialization = []
-    displacement_data_initialization = []
     pressure_data_injection_well = []
     darcy_flux_data_injection_well = []
     temperature_data_injection_well = []
@@ -249,27 +180,19 @@ def test_geothermal_reservoir():
     temperature_data_injection_fracture = []
     pressure_data_production_fracture = []
     temperature_data_production_fracture = []
+    # The hook below also runs during the initialization. Data is collected only in
+    # the main simulation, which starts when this is set to True.
+    collecting = False
 
-    class ModelForTest(FluxDiscretization, GeothermalReservoirWellBCs):
+    class ModelForTest(GeothermalReservoirWellBCs):
         def after_nonlinear_convergence(self):
             # YZ: We don't use the model method collect_data, because it is triggered
             # both for checkpoints and for failed time steps. We don't need the latter.
             # This should be reconsidered when the behavior of collect_data is fixed.
             super().after_nonlinear_convergence()
-            mdg: pp.MixedDimensionalGrid = self.mdg
-            matrix = mdg.subdomains(dim=self.nd)
+            if not collecting:
+                return
             t = self.time_manager.time
-            if t <= self.injection_start_time():
-                pressure_data_initialization.append(
-                    self.equation_system.evaluate(self.pressure(matrix))
-                )
-                temperature_data_initialization.append(
-                    self.equation_system.evaluate(self.temperature(matrix))
-                )
-                displacement_data_initialization.append(
-                    self.equation_system.evaluate(self.displacement(matrix))
-                )
-
             if np.any(abs(t - self.time_manager.schedule.get_array()) < 1e-6):
                 # Hitting the checkpoint.
                 self._collect_data_for_tests()
@@ -359,71 +282,56 @@ def test_geothermal_reservoir():
             )
 
     model = ModelForTest(model_params)
-    # Use a less strict convergence criterion to speed up the test.
     solver_params, nl_solver_class = set_solver_params()
+    model = initialize(model, nl_solver_class(solver_params))
+    # Use a less strict convergence criterion in the main simulation to speed up the
+    # test.
     solver_params["nl_convergence_inc_atol"] = 1e-5
-    nl_solver = nl_solver_class(solver_params)
-    pp.ModelRunner(model, params=solver_params, nonlinear_solver=nl_solver).run()
+
+    # The initialized state is the baseline before injection, at index 0 of the
+    # checkpoint data.
+    collecting = True
+    model._collect_data_for_tests()
+    pp.ModelRunner(
+        model,
+        params={"prepare_simulation": False},
+        nonlinear_solver=nl_solver_class(solver_params),
+    ).run()
 
     # MARK: Tests
 
-    # Test 1: Verify that the initialization stage (from schedule[0] to schedule[2])
-    # reached the steady state. We check that the last two states during the
-    # initialization are close.
-    assert len(pressure_data_initialization) >= 2
-    np.testing.assert_allclose(
-        pressure_data_initialization[-2],
-        pressure_data_initialization[-1],
-        atol=5e-4,
-        rtol=0,
-    )
-    np.testing.assert_allclose(
-        temperature_data_initialization[-2],
-        temperature_data_initialization[-1],
-        atol=2e-2,
-        rtol=0,
-    )
-    np.testing.assert_allclose(
-        displacement_data_initialization[-2],
-        displacement_data_initialization[-1],
-        atol=1e-5,
-        rtol=0,
-    )
-
-    # Test 2: Injection starts.
-
-    # Test 2.1: The pressure increases and the temperature decreases in the injection
+    # Test 1: The pressure increases and the temperature decreases in the injection
     # well, as cold water is injected into the reservoir. Injection fluxes should be
     # negative (down the well). Allow tolerance for the flux, due to the cells below the
     # well fracture intersection, which should be very small but can have some numerical
     # noise.
     flux_tolerance = 2e-14
     assert (
-        pressure_data_injection_well[2].mean() > pressure_data_injection_well[1].mean()
+        pressure_data_injection_well[-1].mean() > pressure_data_injection_well[0].mean()
     )
     assert (
-        temperature_data_injection_well[2].mean()
-        < temperature_data_injection_well[1].mean()
+        temperature_data_injection_well[-1].mean()
+        < temperature_data_injection_well[0].mean()
     )
     assert np.all(darcy_flux_data_injection_well[-1] < flux_tolerance)
     # To avoid masking the test above using a too large tolerance, we verify that the
     # average flux is well below the tolerance.
     assert np.mean(darcy_flux_data_injection_well[-1]) < -flux_tolerance * 10
 
-    # Test 2.2: The production well temperature increases, as hot water enters the well
+    # Test 2: The production well temperature increases, as hot water enters the well
     # from the reservoir. Production fluxes should be positive (up the well). Pressure
     # can increase or decrease and is not tested.
     assert (
-        temperature_data_production_well[2].mean()
-        > temperature_data_production_well[1].mean()
+        temperature_data_production_well[-1].mean()
+        > temperature_data_production_well[0].mean()
     )
     assert np.all(darcy_flux_data_production_well[-1] > -flux_tolerance)
     # To avoid masking the test above using a too large tolerance, we verify that the
     # average flux is well above the tolerance.
     assert np.mean(darcy_flux_data_production_well[-1]) > flux_tolerance * 10
 
-    # Test 2.3: The same for the injection fracture.
+    # Test 3: The same for the injection fracture.
     assert (
-        pressure_data_injection_fracture[2].mean()
-        > pressure_data_injection_fracture[1].mean()
+        pressure_data_injection_fracture[-1].mean()
+        > pressure_data_injection_fracture[0].mean()
     )

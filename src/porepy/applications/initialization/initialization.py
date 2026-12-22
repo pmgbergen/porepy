@@ -52,7 +52,7 @@ import logging
 from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path
-from typing import Optional, cast
+from typing import Optional, TypeVar, cast
 from warnings import warn
 
 import numpy as np
@@ -70,6 +70,8 @@ from porepy.applications.initialization.steady_state_early_stop import (
 from porepy.applications.test_utils.models import add_mixin
 
 logger = logging.getLogger(__name__)
+
+ModelT = TypeVar("ModelT", bound=pp.PorePyModel)
 
 __all__ = [
     "InitializationError",
@@ -434,7 +436,7 @@ def _validate_steady_state(
 
 
 def initialization_pipeline(
-    model: pp.PorePyModel,
+    model: ModelT,
     rate_tolerances: Optional[dict[str, float]] = None,
     residual_tolerances: Optional[dict[str, float]] = None,
     nonlinear_solver: Optional[pp.solvers.NonlinearSolverBase] = None,
@@ -442,7 +444,7 @@ def initialization_pipeline(
     time_manager: Optional[pp.TimeManager] = None,
     earliest_stop_time: float = 1 * pp.YEAR,
     initialization_params: Optional[dict] = None,
-) -> pp.PorePyModel:
+) -> ModelT:
     """Initialize a model to a steady state.
 
     If a steady state was saved before, it is loaded, and used if it is consistent with
