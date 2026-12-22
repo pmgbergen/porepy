@@ -460,3 +460,37 @@ def test_compute_circumcenters_trianglegrid_rotation_invariant_in_3d(
     np.testing.assert_allclose(new_cc_back, new_cc0, rtol=0, atol=1e-12)
     np.testing.assert_allclose(shift_rot, shift0, rtol=0, atol=1e-14)
     np.testing.assert_array_equal(changed_rot, changed0)
+
+
+@pytest.mark.parametrize(
+    "structured_grid, plain_grid_class, cell_connectivity_name",
+    [
+        (pp.StructuredTriangleGrid([2, 2]), pp.TriangleGrid, "tri"),
+        (pp.StructuredTetrahedralGrid([1, 1, 1]), pp.TetrahedralGrid, "tet"),
+    ],
+)
+def test_compute_circumcenters_accepts_structured_simplex_grids(
+    structured_grid: pp.Grid,
+    plain_grid_class: type[pp.Grid],
+    cell_connectivity_name: str,
+) -> None:
+    """Structured simplex grids are simplex grids and should be handled like their
+    unstructured base classes. A failure indicates that the grid type check is too
+    strict (e.g., an exact type comparison)."""
+    structured_grid.compute_geometry()
+    cell_nodes = (
+        structured_grid.cell_nodes()
+        .tocsc()
+        .indices.reshape((structured_grid.dim + 1, -1), order="F")
+    )
+    plain_grid = plain_grid_class(
+        structured_grid.nodes[: structured_grid.dim],
+        **{cell_connectivity_name: cell_nodes},
+    )
+    plain_grid.compute_geometry()
+
+    result = compute_circumcenters(structured_grid)
+    expected = compute_circumcenters(plain_grid)
+
+    for res, exp in zip(result, expected):
+        np.testing.assert_allclose(res, exp, rtol=0, atol=1e-14)

@@ -185,7 +185,10 @@ def compute_circumcenters(
     numc = sd.num_cells
     dim1p = dim + 1
 
-    if (type(sd), dim) not in [(pp.TriangleGrid, 2), (pp.TetrahedralGrid, 3)]:
+    is_simplex = (isinstance(sd, pp.TriangleGrid) and dim == 2) or (
+        isinstance(sd, pp.TetrahedralGrid) and dim == 3
+    )
+    if not is_simplex:
         raise ValueError(f"Unsupported grid type {type(sd)} of dimension {dim}.")
 
     # Extract nodes.
