@@ -561,9 +561,6 @@ class LithostaticBoundaryStressValues(GravityMagnitude):
         """
         # Initialize array for stress values.
         values = np.zeros((self.nd, boundary_grid.num_cells))
-        # Assume zero initial stress state.
-        if self.time_manager.is_at_initial_time():
-            return values.ravel("F")
 
         gravity = self.gravity_force_magnitude("bulk")
         # Multiply with lithostatic stress multipliers, which can be used to set
