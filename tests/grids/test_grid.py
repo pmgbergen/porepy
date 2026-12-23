@@ -1352,3 +1352,67 @@ def test_copy_keeps_global_index_maps(make_grid):
     assert np.all(copied.face_l2g == sd.face_l2g)
     assert np.all(copied.node_l2g == sd.node_l2g)
     assert copied.cell_l2g is not sd.cell_l2g
+
+
+@pytest.mark.parametrize("make_grid", _grid_constructors())
+def test_partition_faces_are_a_standard_face_tag_that_is_false_by_default(make_grid):
+    """Every grid has the partition face tag, with no face tagged, and it is checked
+    together with the other standard tags."""
+    sd = make_grid()
+    assert "partition_faces" in pp.utils.tags.standard_face_tags()
+    assert sd.tags["partition_faces"].shape == (sd.num_faces,)
+    assert not sd.tags["partition_faces"].any()
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_external_tags_must_include_partition_faces_of_right_size(missing):
+    """Tags given to the constructor are checked like all standard tags."""
+    sd = pp.CartGrid([2, 1])
+    external = dict(sd.tags)
+    if missing:
+        del external["partition_faces"]
+    else:
+        # Incorrect shape.
+        external["partition_faces"] = np.zeros(sd.num_faces + 1, dtype=bool)
+    with pytest.raises(ValueError, match="partition_faces"):
+        pp.Grid(
+            sd.dim,
+            sd.nodes,
+            sd.face_nodes,
+            sd.cell_faces,
+            "general",
+            external_tags=external,
+        )
+
+
+def test_partition_faces_are_boundary_faces():
+    """Faces tagged as partition faces, where a local grid was cut from a partitioned
+    one, are boundary faces. The other boundary faces stay boundary faces."""
+    sd = pp.CartGrid([2, 1])
+    sd.compute_geometry()
+    domain_boundary = sd.get_all_boundary_faces()
+
+    # There is a single internal face (before it's tagged as a partition face).
+    internal = np.setdiff1d(np.arange(sd.num_faces), domain_boundary)
+    assert internal.size == 1
+    sd.tags["partition_faces"][internal] = True
+
+    boundary = sd.get_all_boundary_faces()
+    # All faces are now boundary.
+    assert np.array_equal(boundary, np.arange(sd.num_faces))
+    # The tag does not make the face a boundary of the global domain.
+    assert np.array_equal(sd.get_boundary_faces(), domain_boundary)
+
+
+def test_partition_faces_are_closed_by_the_default_boundary_condition():
+    """The default boundary condition is Neumann on every boundary face, so a
+    partition face of a local grid gets a condition and the local system is closed."""
+    sd = pp.CartGrid([2, 1])
+    sd.compute_geometry()
+    internal = np.setdiff1d(np.arange(sd.num_faces), sd.get_all_boundary_faces())
+    assert not pp.BoundaryCondition(sd).is_neu[internal].any()
+
+    sd.tags["partition_faces"] = np.isin(np.arange(sd.num_faces), internal)
+    bc = pp.BoundaryCondition(sd)
+    assert bc.is_neu[internal].all()
+    assert np.isin(internal, bc.bf).all()

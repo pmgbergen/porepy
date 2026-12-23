@@ -939,7 +939,15 @@ class Grid:
         """
         Returns:
             An array with ``shape=(num_boundary_faces,)`` containing the indices of
-            all faces tagged as either fractures, domain boundary or tip.
+            all faces tagged as either fractures, domain boundary or tip. The faces
+            tagged as ``'partition_faces'`` are included.
+
+        Note:
+            The tag ``'partition_faces'`` marks faces where a local grid was cut from a
+            partitioned global grid. Such a face belongs to one cell of the local grid
+            and is not a boundary of the global domain, but discretizations must close
+            their local systems there by a boundary condition, like on any other
+            boundary face. The tag is all False unless it is set for a local grid.
 
         """
         return self._indices(tags.all_face_tags(self.tags))

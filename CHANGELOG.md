@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1866: Introduced new standard boundary face tag: `partition_faces`.
 PR 1865: Grids and MDG get local-to-global mappings attributes.
 PR 1863: Explicitly passing ids to grids. Default not changed.
 PR 1862: Deduplicated grids in `outwards_internal_boundary_normals`, removed redundant method `NewtonSolver.check_convergence`.
