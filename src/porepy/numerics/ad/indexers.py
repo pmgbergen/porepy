@@ -137,10 +137,10 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
                         )
                     if dofs.size == 0:
                         continue  # No cells at all.
-                    # Communicator prudces owned cells on this domain.
+                    # Communicator produces owned cells on this domain.
                     cells = comm.owned_cells(item.domain)
-                    # Shape check.
-                    if dofs.size % cells.size != 0:
+                    # Shape check. A domain without cells cannot hold any values.
+                    if cells.size == 0 or dofs.size % cells.size != 0:
                         raise ValueError(
                             f"{dofs.size} values of {item.name} cannot be stored cell "
                             f"by cell on a grid of {cells.size} cells."
