@@ -15,6 +15,7 @@ The tests combine simple unit tests and comparisons of norm computations for:
 
 from dataclasses import dataclass
 from typing import Literal
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -739,3 +740,47 @@ def test_equation_lebesgue_owned(make_comm):
 
     assert np.isclose(norms["sd_eq"], np.sqrt(sd.cell_volumes[owned].sum()))
     assert comm.calls == ["sum"] * len(norms)  # One reduction per name.
+
+
+@pytest.mark.parametrize("kind", ["variable", "equation"])
+def test_lebesgue_name_empty_here(kind):
+    """A process without cells of a name, e.g. of a fracture, takes part in its
+    reduction. Names "a" and "b" are each on a grid of one cell, but this process has no
+    cell of "b". If it skipped "b", the other processes would wait forever."""
+    grid_a, grid_b = pp.CartGrid(1), pp.CartGrid(1)
+    for grid in (grid_a, grid_b):
+        grid.compute_geometry()
+    # A grid without cells cannot be made, so take the cell away from one.
+    grid_b.num_cells = 0
+    grid_b.cell_volumes = np.zeros(0)
+    one_cell = pp.ad.GridEntities(cells=1)
+    no_dofs = np.zeros(0, dtype=int)
+    if kind == "variable":
+        metric = pp.VariableBasedLebesgueMetric()
+        indexer = pp.ad.VariableIndexer(
+            {
+                pp.ad.Variable("a", one_cell, grid_a): np.array([0]),
+                pp.ad.Variable("b", one_cell, grid_b): no_dofs,
+            }
+        )
+    else:
+        metric = pp.EquationBasedLebesgueMetric()
+        indexer = pp.ad.EquationIndexer(
+            {
+                pp.ad.EquationOnDomain("a", grid_a): np.array([0]),
+                pp.ad.EquationOnDomain("b", grid_b): no_dofs,
+            }
+        )
+    # The integrals are not of interest here, only the reductions: one value per cell.
+    comm = TracingCommunicator()
+    model = mock_model(comm)
+    model.volume_integral = mock.MagicMock()
+    model.equation_system = mock.MagicMock()
+    model.equation_system.equations = {
+        name: mock.MagicMock(**{"target.dof_info.cells": 1}) for name in ("a", "b")
+    }
+    model.equation_system.evaluate.side_effect = [np.zeros(1), np.zeros(0)]
+
+    metric(np.ones(1), model, indexer)
+
+    assert comm.calls == ["sum", "sum"]  # One for each name.
