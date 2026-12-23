@@ -153,6 +153,14 @@ class BlockEuclideanMetric(Metric):
             dofs = np.concatenate(list(domains.values()))
             # Filtering out ghost entries.
             owned_part = values[dofs[owned[dofs]]]
+            # Step by step explanation of the above operation:
+            # values = [7.5, 4.2, 2.7, 1.3, 9.8, 3.1]    # multiple equation names here.
+            # owned  = [F,   T,   T,   F,   T,   T  ]    # ghosts at 0 and 3
+            # dofs   = [3, 4, 5]                         # block of one name
+            # owned[dofs]               -> [F, T, T]
+            # dofs[owned[dofs]]         -> [4, 5]
+            # values[dofs[owned[dofs]]] -> [9.8, 3.2]
+
             size = comm.sum(owned_part.size)
             if size > 0:
                 norms[name] = _normalized_euclidean_norm(
