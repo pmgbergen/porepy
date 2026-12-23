@@ -24,13 +24,12 @@ class PointGrid(Grid):
         cell_l2g: ``default=None``
 
            Index of the cell in the global grid. ``None`` in a sequential run.
-           See :class:`~porepy.grids.grid.Grid`.
+           See :class:`~porepy.grids.grid.Grid`. If given, the face and node maps are
+           set to empty arrays, since a point grid has no faces and no nodes.
         cell_owner: ``default=None``
 
            Rank owning the cell. ``None`` in a sequential run. See
-           :class:`~porepy.grids.grid.Grid`. If ``cell_l2g`` is given, the face and
-           node maps are set to empty arrays, since a point grid has no faces and no
-           nodes.
+           :class:`~porepy.grids.grid.Grid`.
 
     """
 
