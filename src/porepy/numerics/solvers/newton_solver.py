@@ -612,6 +612,14 @@ class NewtonSolver(NonlinearSolverBase):
             failure = ConvergenceStatusCollection({message: ConvergenceStatus.FAILED})
             return failure, failure
 
+        # The layout of the vectors checked below is that of an assembled system.
+        equation_indexer, variable_indexer = (
+            model.equation_system.construct_assembled_matrix_indexers(
+                equations=self.get_active_equations(model),
+                variables=self.get_active_variables(model),
+            )
+        )
+
         # Monitor convergence.
         convergence_status, divergence_status, convergence_info = check_convergence(
             convergence_criteria=self.convergence_criteria,
@@ -624,6 +632,9 @@ class NewtonSolver(NonlinearSolverBase):
                 evaluate_jacobian=False, equations=self.get_active_equations(model)
             ),
             iteration_index=self.iteration_index,
+            model=model,
+            increment_indexer=variable_indexer,
+            residual_indexer=equation_indexer,
         )
 
         # Logging and progress bar update.

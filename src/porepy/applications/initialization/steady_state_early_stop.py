@@ -52,10 +52,10 @@ class SteadyStateEarlyStopCriterion(pp.EarlyStopCriterion):
             tolerances are fulfilled.
         variable_rate_metric: Metric computing the norm of the rate of change per
             variable name. If None (default), a
-            :class:`~porepy.VariableBasedEuclideanMetric` is created at the first call.
+            :class:`~porepy.BlockEuclideanMetric` is used.
         residual_metric: Metric computing the norm of the residual per equation name.
             If None (default), an :class:`~porepy.EquationBasedLebesgueMetric` is
-            created at the first call.
+            used.
 
     """
 
@@ -85,18 +85,18 @@ class SteadyStateEarlyStopCriterion(pp.EarlyStopCriterion):
         self.previous: tuple[np.ndarray, float] | None = None
         """(State, time) at the previous call."""
 
-        self.variable_rate_metric: pp.Metric | None = variable_rate_metric
-        """Metric computing the norm of the rate of change per variable name.
-
-        If None, it is set to :class:`~porepy.VariableBasedEuclideanMetric` of the model
-        at the first call of :meth:`simulation_should_stop`.
-
-        """
-        self.residual_metric: pp.Metric | None = residual_metric
+        self.variable_rate_metric: pp.Metric = (
+            pp.BlockEuclideanMetric()
+            if variable_rate_metric is None
+            else variable_rate_metric
+        )
+        """Metric computing the norm of the rate of change per variable name."""
+        self.residual_metric: pp.Metric = (
+            pp.EquationBasedLebesgueMetric()
+            if residual_metric is None
+            else residual_metric
+        )
         """Metric computing the norm of the residual per equation name.
-
-        If None, it is set to :class:`~porepy.EquationBasedLebesgueMetric` of the model
-        at the first call of :meth:`simulation_should_stop`.
 
         """
 
@@ -114,12 +114,6 @@ class SteadyStateEarlyStopCriterion(pp.EarlyStopCriterion):
             the state, since the rate needs two states.
 
         """
-        # Lazy initialization of metrics with the model.
-        if self.variable_rate_metric is None:
-            self.variable_rate_metric = pp.VariableBasedEuclideanMetric(model)
-        if self.residual_metric is None:
-            self.residual_metric = pp.EquationBasedLebesgueMetric(model)
-
         state = model.equation_system.get_variable_values(iterate_index=0)
         time = model.time_manager.time
         previous, self.previous = self.previous, (state, time)
@@ -127,16 +121,20 @@ class SteadyStateEarlyStopCriterion(pp.EarlyStopCriterion):
             return pp.EarlyStopNotRequested()
         rate = (state - previous[0]) / (time - previous[1])
         failed_rate = check_and_log_tolerances(
-            self.variable_rate_metric,
-            rate,
-            self.rate_tolerances,
-            "rate",
+            metric=self.variable_rate_metric,
+            values=rate,
+            model=model,
+            indexer=model.equation_system.variable_indexer,
+            tolerances=self.rate_tolerances,
+            name="rate",
         )
         failed_residual = check_and_log_tolerances(
-            self.residual_metric,
-            model.equation_system.assemble(evaluate_jacobian=False),
-            self.residual_tolerances,
-            "residual",
+            metric=self.residual_metric,
+            values=model.equation_system.assemble(evaluate_jacobian=False),
+            model=model,
+            indexer=model.equation_system.equation_indexer,
+            tolerances=self.residual_tolerances,
+            name="residual",
         )
         if failed_rate or failed_residual or time < self.earliest_stop_time:
             return pp.EarlyStopNotRequested()
@@ -146,6 +144,8 @@ class SteadyStateEarlyStopCriterion(pp.EarlyStopCriterion):
 def check_and_log_tolerances(
     metric: pp.Metric,
     values: np.ndarray,
+    model: pp.PorePyModel,
+    indexer: pp.ad.Indexer,
     tolerances: dict[str, float],
     name: str,
 ) -> dict[str, float]:
@@ -154,6 +154,8 @@ def check_and_log_tolerances(
     Parameters:
         metric: Computes the norm of each variable or equation block of ``values``.
         values: Rate of change of all variables, or residual of all equations.
+        model: The PorePy model.
+        indexer: Describes the layout of ``values``.
         tolerances: Absolute tolerance by name. Must contain all names.
         name: What the values are, for logging, e.g. "rate".
 
@@ -161,7 +163,7 @@ def check_and_log_tolerances(
         The norms that are not below the tolerance, by name-value mappings.
 
     """
-    norms = metric(values)
+    norms = metric(values, model, indexer)
     failed = {key: norm for key, norm in norms.items() if norm >= tolerances[key]}
     max_symbols_offset = max(len(key) for key in norms)
     for key, norm in norms.items():

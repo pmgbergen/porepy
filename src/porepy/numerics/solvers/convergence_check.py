@@ -1,3 +1,5 @@
+# mypy: disable-error-code="override"
+# Explained in the module docstring.
 """Collection of objects and functions related to convergence checking.
 
 This includes:
@@ -6,6 +8,21 @@ This includes:
 - Base convergence criterion classes.
 - Absolute and relative convergence criteria for nonlinear problems.
 - Divergence criteria for detecting divergence.
+
+Note on mypy ignore:
+
+Criteria need different arguments: for example, ``MaxIterationsCriterion`` needs
+``num_iterations``, and ``RelativeDivergenceCriterion`` needs ``reference``. Each
+criterion declares the keyword-only arguments it requires and ignores the rest
+through ``**kwargs``. The abstract base classes ``ConvergenceCriterion`` and
+``DivergenceCriterion`` therefore accept arbitrary keyword arguments, which
+deliberately breaks the Liskov Substitution Principle, and mypy's ``override``
+check is disabled for this module for this reason.
+
+The alternative is to pass a single dict or data structure and validate it by hand
+in every criterion, raising errors for missing entries. That would behave the same
+way, so we delegate the validation to the Python interpreter: a missing required
+keyword raises a ``TypeError``.
 
 """
 
@@ -209,11 +226,12 @@ class ConvergenceCriterion(ABC):
     """Base class for convergence criteria."""
 
     @abstractmethod
-    def check(self, *args, **kwargs) -> tuple[ConvergenceStatus, ConvergenceInfo]:
+    def check(self, **kwargs) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence.
 
         Parameters:
-            kwargs: Quantities to check for convergence.
+            **kwargs: Quantities to check for convergence. A criterion takes those that
+                it needs and ignores the others.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -231,11 +249,12 @@ class DivergenceCriterion(ABC):
     """Divergence criterion."""
 
     @abstractmethod
-    def check(self, *args, **kwargs) -> ConvergenceStatus:
+    def check(self, **kwargs) -> ConvergenceStatus:
         """Check convergence.
 
         Parameters:
-            kwargs: Quantities to check for convergence.
+            **kwargs: Quantities to check for convergence. A criterion takes those that
+                it needs and ignores the others.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -257,13 +276,12 @@ class ConvergenceCriteria(dict[str, ConvergenceCriterion]):
     """Collection of convergence criteria."""
 
     def check(
-        self, *args, **kwargs
+        self, **kwargs
     ) -> tuple[ConvergenceStatusCollection, ConvergenceInfoCollection]:
         """Check convergence using all criteria in the collection.
 
         Parameters:
-            args: Positional arguments for the convergence checks.
-            kwargs: Keyword arguments for the convergence checks.
+            **kwargs: Quantities for the convergence checks.
 
         Returns:
             tuple[ConvergenceStatusCollection, dict]: Convergence statuses with the
@@ -274,7 +292,7 @@ class ConvergenceCriteria(dict[str, ConvergenceCriterion]):
         status = ConvergenceStatusCollection()
         info = ConvergenceInfoCollection()
         for name, criterion in self.items():
-            stat, inf = criterion.check(*args, **kwargs)
+            stat, inf = criterion.check(**kwargs)
             status[name] = stat
             info[name] = inf
         return status, info
@@ -288,12 +306,11 @@ class ConvergenceCriteria(dict[str, ConvergenceCriterion]):
 class DivergenceCriteria(dict[str, DivergenceCriterion]):
     """Collection of divergence criteria."""
 
-    def check(self, *args, **kwargs) -> ConvergenceStatusCollection:
+    def check(self, **kwargs) -> ConvergenceStatusCollection:
         """Check convergence using all criteria in the collection.
 
         Parameters:
-            args: Positional arguments for the divergence checks.
-            kwargs: Keyword arguments for the divergence checks.
+            **kwargs: Quantities for the divergence checks.
 
         Returns:
             ConvergenceStatusCollection: Divergence statuses of the non-linear iteration
@@ -302,7 +319,7 @@ class DivergenceCriteria(dict[str, DivergenceCriterion]):
         """
         status = ConvergenceStatusCollection()
         for name, criterion in self.items():
-            status[name] = criterion.check(*args, **kwargs)
+            status[name] = criterion.check(**kwargs)
         return status
 
     def reset(self) -> None:
@@ -314,19 +331,21 @@ class DivergenceCriteria(dict[str, DivergenceCriterion]):
 class NanDivergenceCriterion(DivergenceCriterion):
     """Divergence criterion, that checks for NaN values."""
 
-    def check(self, *args, **kwargs) -> ConvergenceStatus:
+    def check(
+        self, *, model: pp.PorePyModel, value: np.ndarray, **kwargs
+    ) -> ConvergenceStatus:
         """Check for NaN values in the nonlinear increment and residual.
 
         Parameters:
-            args: Positional arguments for the convergence check.
-            kwargs: Quantities to check for NaN values.
-                - value: The value to check for NaN values.
+            model: The PorePy model. Not used by this criterion.
+            value: The value to check for NaN values.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        if np.isnan(kwargs["value"]).any():
+        if np.isnan(value).any():
             logger.info(self.divergence_msg())
             return ConvergenceStatus.FAILED
         return ConvergenceStatus.CONVERGED
@@ -352,20 +371,28 @@ class AbsoluteCriterion:
 class AbsoluteConvergenceCriterion(AbsoluteCriterion, ConvergenceCriterion):
     """Absolute convergence criterion."""
 
-    def check(self, *args, **kwargs) -> tuple[ConvergenceStatus, ConvergenceInfo]:
+    def check(
+        self,
+        *,
+        model: pp.PorePyModel,
+        indexer: pp.ad.Indexer,
+        value: np.ndarray,
+        **kwargs,
+    ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence.
 
         Parameters:
-            args: Positional arguments for the convergence check.
-            kwargs: Quantities to check for convergence.
-                - value: The value to check for convergence.
+            model: The PorePy model.
+            indexer: Describes the layout of ``value``.
+            value: The value to check for convergence.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of
                 the non-linear iteration and information about the convergence check.
 
         """
-        metric_value = self.metric(kwargs["value"])
+        metric_value = self.metric(value, model, indexer)
         status = (
             ConvergenceStatus.CONVERGED
             if all(v < self.tol for v in metric_value.values())
@@ -375,20 +402,31 @@ class AbsoluteConvergenceCriterion(AbsoluteCriterion, ConvergenceCriterion):
 
 
 class AbsoluteDivergenceCriterion(AbsoluteCriterion, DivergenceCriterion):
-    def check(self, *args, **kwargs) -> ConvergenceStatus:
+    def check(
+        self,
+        *,
+        model: pp.PorePyModel,
+        indexer: pp.ad.Indexer,
+        value: np.ndarray,
+        **kwargs,
+    ) -> ConvergenceStatus:
         """Check divergence.
 
         Parameters:
-            args: Positional arguments for the divergence check.
-            kwargs: Quantities to check for divergence.
-                - value: The value to check for divergence.
+            model: The PorePy model.
+            indexer: Describes the layout of ``value``.
+            value: The value to check for divergence.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
         status, _ = AbsoluteConvergenceCriterion.check(
-            cast(AbsoluteConvergenceCriterion, self), *args, **kwargs
+            cast(AbsoluteConvergenceCriterion, self),
+            model=model,
+            indexer=indexer,
+            value=value,
         )
         if status.is_iterating():
             status = ConvergenceStatus.FAILED
@@ -447,7 +485,15 @@ class RelativeCriterion:
 class RelativeConvergenceCriterion(RelativeCriterion, ConvergenceCriterion):
     """Relative convergence criterion."""
 
-    def check(self, *args, **kwargs) -> tuple[ConvergenceStatus, ConvergenceInfo]:
+    def check(
+        self,
+        *,
+        model: pp.PorePyModel,
+        indexer: pp.ad.Indexer,
+        value: np.ndarray,
+        reference: np.ndarray,
+        **kwargs,
+    ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence.
 
         The criterion is checked for each entry of ``self.reference_value``
@@ -455,8 +501,11 @@ class RelativeConvergenceCriterion(RelativeCriterion, ConvergenceCriterion):
         criterion.
 
         Parameters:
-            args: Positional arguments for the convergence check.
-            kwargs: Quantities to check for convergence.
+            model: The PorePy model.
+            indexer: Describes the layout of ``value`` and ``reference``.
+            value: The value to check for convergence.
+            reference: The reference value, of the same layout as ``value``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
@@ -470,11 +519,11 @@ class RelativeConvergenceCriterion(RelativeCriterion, ConvergenceCriterion):
         # Always recompute the reference: set_reference_value only sets entries that
         # are not yet set, and skips those that are zero in the reference. Such an
         # entry must be allowed to be set later, once it becomes non-zero.
-        reference_value = self.metric(kwargs["reference"])
+        reference_value = self.metric(reference, model, indexer)
         if reference_value is not None:
             self.set_reference_value(reference_value)
 
-        metric_value = self.metric(kwargs["value"])
+        metric_value = self.metric(value, model, indexer)
         assert isinstance(self.reference_value, dict)
         status = (
             ConvergenceStatus.CONVERGED
@@ -497,7 +546,15 @@ class RelativeConvergenceCriterion(RelativeCriterion, ConvergenceCriterion):
 class RelativeDivergenceCriterion(RelativeCriterion, DivergenceCriterion):
     """Relative divergence criterion."""
 
-    def check(self, *args, **kwargs) -> ConvergenceStatus:
+    def check(
+        self,
+        *,
+        model: pp.PorePyModel,
+        indexer: pp.ad.Indexer,
+        value: np.ndarray,
+        reference: np.ndarray,
+        **kwargs,
+    ) -> ConvergenceStatus:
         """Check divergence.
 
         If self.reference_value is a dictionary, the criterion is checked for each entry
@@ -505,16 +562,22 @@ class RelativeDivergenceCriterion(RelativeCriterion, DivergenceCriterion):
         the criterion.
 
         Parameters:
-            args: Positional arguments for the divergence check.
-            kwargs: Quantities to check for divergence.
-                - value: The value to check for divergence.
+            model: The PorePy model.
+            indexer: Describes the layout of ``value`` and ``reference``.
+            value: The value to check for divergence.
+            reference: The reference value, of the same layout as ``value``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
         status, _ = RelativeConvergenceCriterion.check(
-            cast(RelativeConvergenceCriterion, self), *args, **kwargs
+            cast(RelativeConvergenceCriterion, self),
+            model=model,
+            indexer=indexer,
+            value=value,
+            reference=reference,
         )
         if status.is_iterating():
             status = ConvergenceStatus.FAILED
@@ -565,7 +628,15 @@ class CombinedConvergenceCriterion(CombinedCriterion, ConvergenceCriterion):
 
     """
 
-    def check(self, *args, **kwargs) -> tuple[ConvergenceStatus, ConvergenceInfo]:
+    def check(
+        self,
+        *,
+        model: pp.PorePyModel,
+        indexer: pp.ad.Indexer,
+        value: np.ndarray,
+        reference: np.ndarray,
+        **kwargs,
+    ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence.
 
         The criterion is checked for each entry of ``self.reference_value``
@@ -573,20 +644,22 @@ class CombinedConvergenceCriterion(CombinedCriterion, ConvergenceCriterion):
         criterion.
 
         Parameters:
-            args: Positional arguments for the convergence check.
-            kwargs: Quantities to check for convergence.
-                - value: The value to check for convergence.
+            model: The PorePy model.
+            indexer: Describes the layout of ``value`` and ``reference``.
+            value: The value to check for convergence.
+            reference: The reference value, of the same layout as ``value``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
                 non-linear iteration and information about the convergence check.
 
         """
-        reference_value = self.metric(kwargs["reference"])
+        reference_value = self.metric(reference, model, indexer)
         if reference_value is not None:
             self.set_reference_value(reference_value)
 
-        metric_value = self.metric(kwargs["value"])
+        metric_value = self.metric(value, model, indexer)
         assert isinstance(self.reference_value, dict)
         status = (
             ConvergenceStatus.CONVERGED
@@ -602,7 +675,15 @@ class CombinedConvergenceCriterion(CombinedCriterion, ConvergenceCriterion):
 
 
 class CombinedDivergenceCriterion(CombinedCriterion, DivergenceCriterion):
-    def check(self, *args, **kwargs) -> ConvergenceStatus:
+    def check(
+        self,
+        *,
+        model: pp.PorePyModel,
+        indexer: pp.ad.Indexer,
+        value: np.ndarray,
+        reference: np.ndarray,
+        **kwargs,
+    ) -> ConvergenceStatus:
         """Check divergence.
 
         If self.reference_value is a dictionary, the criterion is checked for each entry
@@ -610,16 +691,22 @@ class CombinedDivergenceCriterion(CombinedCriterion, DivergenceCriterion):
         the criterion.
 
         Parameters:
-            args: Positional arguments for the divergence check.
-            kwargs: Quantities to check for divergence.
-                - value: The value to check for divergence.
+            model: The PorePy model.
+            indexer: Describes the layout of ``value`` and ``reference``.
+            value: The value to check for divergence.
+            reference: The reference value, of the same layout as ``value``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
         status, _ = CombinedConvergenceCriterion.check(
-            cast(CombinedConvergenceCriterion, self), *args, **kwargs
+            cast(CombinedConvergenceCriterion, self),
+            model=model,
+            indexer=indexer,
+            value=value,
+            reference=reference,
         )
         if status.is_iterating():
             status = ConvergenceStatus.FAILED
@@ -633,260 +720,424 @@ class CombinedDivergenceCriterion(CombinedCriterion, DivergenceCriterion):
 class IncrementBasedNanCriterion(NanDivergenceCriterion):
     """NaN divergence criterion based on the increment."""
 
-    def check(self, increment: np.ndarray, **kwargs) -> ConvergenceStatus:
+    def check(
+        self,
+        *,
+        increment: np.ndarray,
+        model: pp.PorePyModel,
+        **kwargs,
+    ) -> ConvergenceStatus:
         """Check for NaN values in the increment.
 
         Parameters:
             increment: Nonlinear increment to check for NaN values.
+            model: The PorePy model. Not used by this criterion.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(value=increment)
+        return super().check(model=model, value=increment)
 
 
 class ResidualBasedNanCriterion(NanDivergenceCriterion):
     """NaN divergence criterion based on the residual."""
 
-    def check(self, residual: np.ndarray, **kwargs) -> ConvergenceStatus:
+    def check(
+        self,
+        *,
+        residual: np.ndarray,
+        model: pp.PorePyModel,
+        **kwargs,
+    ) -> ConvergenceStatus:
         """Check for NaN values in the residual.
 
         Parameters:
             residual: Residual to check for NaN values.
+            model: The PorePy model. Not used by this criterion.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(value=residual)
+        return super().check(model=model, value=residual)
 
 
 class IncrementBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
     """Absolute divergence criterion based on the increment."""
 
-    def check(self, increment: np.ndarray, **kwargs) -> ConvergenceStatus:
+    def check(
+        self,
+        *,
+        increment: np.ndarray,
+        model: pp.PorePyModel,
+        increment_indexer: pp.ad.Indexer,
+        **kwargs,
+    ) -> ConvergenceStatus:
         """Check for divergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for divergence.
+            model: The PorePy model.
+            increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(value=increment)
+        return super().check(model=model, indexer=increment_indexer, value=increment)
 
 
 class ResidualBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
     """Absolute divergence criterion based on the residual."""
 
-    def check(self, residual: np.ndarray, **kwargs) -> ConvergenceStatus:
+    def check(
+        self,
+        *,
+        residual: np.ndarray,
+        model: pp.PorePyModel,
+        residual_indexer: pp.ad.Indexer,
+        **kwargs,
+    ) -> ConvergenceStatus:
         """Check for divergence based on the residual.
 
         Parameters:
             residual: Residual to check for divergence.
+            model: The PorePy model.
+            residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
 
-        return super().check(value=residual)
+        return super().check(model=model, indexer=residual_indexer, value=residual)
 
 
 class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
     """Relative divergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, reference_increment: np.ndarray | None, **kwargs
+        self,
+        *,
+        increment: np.ndarray,
+        reference_increment: np.ndarray,
+        model: pp.PorePyModel,
+        increment_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for divergence.
             reference_increment: Reference increment for relative divergence.
+            model: The PorePy model.
+            increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(value=increment, reference=reference_increment)
+        return super().check(
+            model=model,
+            indexer=increment_indexer,
+            value=increment,
+            reference=reference_increment,
+        )
 
 
 class ResidualBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
     """Relative divergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, reference_residual: np.ndarray | None, **kwargs
+        self,
+        *,
+        residual: np.ndarray,
+        reference_residual: np.ndarray,
+        model: pp.PorePyModel,
+        residual_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the residual.
 
         Parameters:
             residual: Residual to check for divergence.
             reference_residual: Reference residual for relative divergence.
+            model: The PorePy model.
+            residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(value=residual, reference=reference_residual)
+        return super().check(
+            model=model,
+            indexer=residual_indexer,
+            value=residual,
+            reference=reference_residual,
+        )
 
 
 class IncrementBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
     """Absolute convergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, **kwargs
+        self,
+        *,
+        increment: np.ndarray,
+        model: pp.PorePyModel,
+        increment_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for convergence.
+            model: The PorePy model.
+            increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
             non-linear iteration and information about the convergence check.
 
         """
-        return super().check(value=increment)
+        return super().check(model=model, indexer=increment_indexer, value=increment)
 
 
 class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
     """Relative convergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, reference_increment: np.ndarray | None, **kwargs
+        self,
+        *,
+        increment: np.ndarray,
+        reference_increment: np.ndarray,
+        model: pp.PorePyModel,
+        increment_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for convergence.
             reference_increment: Reference increment for relative convergence.
+            model: The PorePy model.
+            increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
             non-linear iteration and information about the convergence check.
 
         """
-        return super().check(value=increment, reference=reference_increment)
+        return super().check(
+            model=model,
+            indexer=increment_indexer,
+            value=increment,
+            reference=reference_increment,
+        )
 
 
 class ResidualBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
     """Absolute convergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, **kwargs
+        self,
+        *,
+        residual: np.ndarray,
+        model: pp.PorePyModel,
+        residual_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the residual.
 
         Parameters:
             residual: Residual to check for convergence.
+            model: The PorePy model.
+            residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
                 non-linear iteration.
 
         """
-        return super().check(value=residual)
+        return super().check(model=model, indexer=residual_indexer, value=residual)
 
 
 class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
     """Relative convergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, reference_residual: np.ndarray | None, **kwargs
+        self,
+        *,
+        residual: np.ndarray,
+        reference_residual: np.ndarray,
+        model: pp.PorePyModel,
+        residual_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the residual.
 
         Parameters:
             residual: Residual to check for convergence.
             reference_residual: Reference residual for relative convergence.
+            model: The PorePy model.
+            residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
                 non-linear iteration and information about the convergence check.
 
         """
-        return super().check(value=residual, reference=reference_residual)
+        return super().check(
+            model=model,
+            indexer=residual_indexer,
+            value=residual,
+            reference=reference_residual,
+        )
 
 
 class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
     """Combined convergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, reference_increment: np.ndarray | None, **kwargs
+        self,
+        *,
+        increment: np.ndarray,
+        reference_increment: np.ndarray,
+        model: pp.PorePyModel,
+        increment_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for convergence.
             reference_increment: Reference increment for relative convergence.
+            model: The PorePy model.
+            increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
                 non-linear iteration and information about the convergence check.
 
         """
-        return super().check(value=increment, reference=reference_increment)
+        return super().check(
+            model=model,
+            indexer=increment_indexer,
+            value=increment,
+            reference=reference_increment,
+        )
 
 
 class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
     """Combined convergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, reference_residual: np.ndarray | None, **kwargs
+        self,
+        *,
+        residual: np.ndarray,
+        reference_residual: np.ndarray,
+        model: pp.PorePyModel,
+        residual_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> tuple[ConvergenceStatus, ConvergenceInfo]:
         """Check convergence based on the residual.
 
         Parameters:
             residual: Residual to check for convergence.
             reference_residual: Reference residual for relative convergence.
+            model: The PorePy model.
+            residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
                 iteration and information about the convergence check.
 
         """
-        return super().check(value=residual, reference=reference_residual)
+        return super().check(
+            model=model,
+            indexer=residual_indexer,
+            value=residual,
+            reference=reference_residual,
+        )
 
 
 class IncrementBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
     """Combined divergence criterion based on the increment."""
 
     def check(
-        self, increment: np.ndarray, reference_increment: np.ndarray | None, **kwargs
+        self,
+        *,
+        increment: np.ndarray,
+        reference_increment: np.ndarray,
+        model: pp.PorePyModel,
+        increment_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the increment.
 
         Parameters:
             increment: Nonlinear increment to check for divergence.
             reference_increment: Reference increment for relative divergence.
+            model: The PorePy model.
+            increment_indexer: Describes the layout of ``increment``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(value=increment, reference=reference_increment)
+        return super().check(
+            model=model,
+            indexer=increment_indexer,
+            value=increment,
+            reference=reference_increment,
+        )
 
 
 class ResidualBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
     """Combined divergence criterion based on the residual."""
 
     def check(
-        self, residual: np.ndarray, reference_residual: np.ndarray | None, **kwargs
+        self,
+        *,
+        residual: np.ndarray,
+        reference_residual: np.ndarray,
+        model: pp.PorePyModel,
+        residual_indexer: pp.ad.Indexer,
+        **kwargs,
     ) -> ConvergenceStatus:
         """Check divergence based on the residual.
 
         Parameters:
             residual: Residual to check for divergence.
             reference_residual: Reference residual for relative divergence.
+            model: The PorePy model.
+            residual_indexer: Describes the layout of ``residual``.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
 
         """
-        return super().check(value=residual, reference=reference_residual)
+        return super().check(
+            model=model,
+            indexer=residual_indexer,
+            value=residual,
+            reference=reference_residual,
+        )
 
 
 class MaxIterationsCriterion(DivergenceCriterion):
@@ -896,7 +1147,7 @@ class MaxIterationsCriterion(DivergenceCriterion):
         self.max_iterations = max_iterations
         """Maximum allowed iterations (where counter starts at 0)."""
 
-    def check(self, num_iterations: int, **kwargs) -> ConvergenceStatus:
+    def check(self, *, num_iterations: int, **kwargs) -> ConvergenceStatus:
         """Check if the maximum number of iterations has been reached.
 
         NOTE: Assume num_iterations is 1 for the first iteration, i.e.,
@@ -904,6 +1155,7 @@ class MaxIterationsCriterion(DivergenceCriterion):
 
         Parameters:
             num_iterations: Current number of iterations.
+            **kwargs: Other quantities, not used.
 
         Returns:
             ConvergenceStatus: Convergence status of the non-linear iteration.
@@ -923,6 +1175,9 @@ def check_convergence(
     solution: np.ndarray,
     residual: np.ndarray,
     iteration_index: int,
+    model: pp.PorePyModel,
+    increment_indexer: pp.ad.Indexer,
+    residual_indexer: pp.ad.Indexer,
 ) -> tuple[
     ConvergenceStatusCollection,
     ConvergenceStatusCollection,
@@ -939,6 +1194,10 @@ def check_convergence(
         solution: Array of the solution values.
         residual: Array of residual values.
         iteration_index: The current iteration number of a nonlinear solver.
+        model: The PorePy model.
+        increment_indexer: Describes the layout of ``nonlinear_increment`` and
+            ``solution``.
+        residual_indexer: Describes the layout of ``residual``.
 
     Returns:
         Tuple containing:
@@ -954,6 +1213,9 @@ def check_convergence(
         reference_increment=solution,
         residual=residual,
         reference_residual=residual,
+        model=model,
+        increment_indexer=increment_indexer,
+        residual_indexer=residual_indexer,
     )
 
     # Check divergence status based on current iteration.
@@ -963,6 +1225,9 @@ def check_convergence(
         residual=residual,
         reference_residual=residual,
         num_iterations=iteration_index,
+        model=model,
+        increment_indexer=increment_indexer,
+        residual_indexer=residual_indexer,
     )
 
     return convergence_status, divergence_status, convergence_info

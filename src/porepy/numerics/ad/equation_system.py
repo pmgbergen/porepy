@@ -1302,7 +1302,7 @@ class EquationSystem:
         # Standardize and validate input, order it according to the equation_indexer.
         equations_on_domains = self._parse_equations(equations=equations, ordered=True)
 
-        equation_indexer, variable_indexer = self._construct_assembled_matrix_indexers(
+        equation_indexer, variable_indexer = self.construct_assembled_matrix_indexers(
             equations=equations, variables=variables
         )
 
@@ -1379,7 +1379,7 @@ class EquationSystem:
             variable_indexer=variable_indexer,
         )
 
-    def _construct_assembled_matrix_indexers(
+    def construct_assembled_matrix_indexers(
         self,
         equations: Optional[EquationList | EquationRestriction] = None,
         variables: Optional[VariableList] = None,
@@ -1391,8 +1391,10 @@ class EquationSystem:
             variables: Variable restriction passed to :meth:`assemble`.
 
         Returns:
-            `equation_indexer` and `variable_indexer`. If no restriction is requested,
-            returns equation system's own indexers.
+            Tuple containing the equation indexer and the variable indexer, which
+            describe the rows and columns of the system, and also the residual and the
+            solution that are assembled with the same restriction. If no restriction is
+            requested, returns equation system's own indexers.
 
         """
         if variables is not None:

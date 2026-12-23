@@ -16,6 +16,8 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1890: Metrics and convergence criteria get the model and the indexer of the vector
+    when applied. The tags of metrics are removed.
 PR 1872: Introduced `Indexer.owned` method, a boolean mask for DoFs owned by a process.
 PR 1871: Introduced `comm.assert_sequential` and `solver.supports_distributed`.
 PR 1867: Introduced `pp.Communicator`, an abstraction layer for MPI collective work. 
@@ -80,6 +82,10 @@ PR 1748: Refactor time-step control with interval-based scheduling and extensibl
     constraints, including nonlinear-iteration and Courant-number constraints.
 
 ### Breaking changes
+PR 1890: Signatures of Metrics and ConvergenceCriteria changed with no backward
+    compatibility. Metrics restricted by tags must instead be given the indexer of the
+    restricted vector. VariableBasedEuclideanMetric and EquationBasedEuclideanMetric are
+    replaced by one class, BlockEuclideanMetric, which serves both.
 PR 1852: MAINT: Apply lithostatic stress at initial time. Breaks code using
     LithostaticBoundaryStressValues and relying on compaction from an unstressed state.
 PR 1828: The class AdArray, used in forward-mode Ad, has been renamed SparseJacAdArray. Any

@@ -11,6 +11,7 @@ from deepdiff import DeepDiff
 from scipy.sparse import csr_matrix
 
 import porepy as pp
+from porepy.applications.test_utils.mock_metrics_helpers import LayoutCheckingCriterion
 from porepy.models.fluid_mass_balance import SinglePhaseFlow
 from porepy.numerics.solvers.convergence_check import (
     ConvergenceInfoHistory,
@@ -18,6 +19,7 @@ from porepy.numerics.solvers.convergence_check import (
     ConvergenceStatusCollection,
     check_convergence,
 )
+from porepy.numerics.solvers import newton_solver
 from porepy.numerics.solvers.newton_solver import (
     NewtonSolverConverged,
     NewtonSolverFailed,
@@ -155,18 +157,23 @@ class MockEquationSystem:
     def get_variable_values(self, **wkwargs):
         return np.array([1.0])
 
+    def construct_assembled_matrix_indexers(self, equations=None, variables=None):
+        return self.equation_indexer, self.variable_indexer
+
     def assemble(self, evaluate_jacobian: bool = True, **kwargs):
         if not evaluate_jacobian:
             return self.residual
         return pp.solvers.LinearSystem(
             matrix=csr_matrix(np.array([[1.0]])),
             rhs=np.array([1e-11]),
-            equation_indexer=pp.ad.EquationIndexer(indices={}),
-            variable_indexer=pp.ad.VariableIndexer(indices={}),
+            equation_indexer=self.equation_indexer,
+            variable_indexer=self.variable_indexer,
         )
 
 
 class MockMdg:
+    comm = pp.Communicator()
+
     def subdomains(self):
         return []
 
@@ -203,7 +210,7 @@ class MockModel:
         self.nonlinear_solver_statistics.increase_index()
 
     def before_nonlinear_iteration(self):
-        self.equation_system.residual = np.array(self.residual_history[0])
+        self.equation_system.residual = np.array([self.residual_history[0]])
         self.residual_history = self.residual_history[1:]
 
     def after_nonlinear_iteration(
@@ -241,7 +248,8 @@ class MockLinearSolver(pp.solvers.LinearSolverBase):
         self, linear_system: pp.solvers.LinearSystem
     ) -> tuple[np.ndarray, pp.solvers.LinearSolverStatus]:
         self.iteration_counter += 1
-        increment = np.array(self.nonlinear_increment_history[self.iteration_counter])
+        # A vector with one entry, like the vectors of the mock model.
+        increment = np.array([self.nonlinear_increment_history[self.iteration_counter]])
         return increment, pp.solvers.LinearSolverStatusSuccess(solve_time=0)
 
 
@@ -769,6 +777,8 @@ def test_check_convergence(
     solver = default_newton_solver()
 
     # Check convergence.
+    increment_indexer = model.equation_system.variable_indexer
+    residual_indexer = model.equation_system.equation_indexer
     convergence_status, divergence_status, convergence_info = check_convergence(
         convergence_criteria=solver.convergence_criteria,
         divergence_criteria=solver.divergence_criteria,
@@ -776,6 +786,9 @@ def test_check_convergence(
         solution=model.equation_system.get_variable_values(),
         residual=np.array([res]),
         iteration_index=iteration_index,
+        model=model,
+        increment_indexer=increment_indexer,
+        residual_indexer=residual_indexer,
     )
 
     # Check that the returned statuses match expected values
@@ -987,3 +1000,34 @@ def test_newton_supports_distributed_if_its_linear_solver_does():
     assert not pp.solvers.NewtonSolver(linear_solver=direct).supports_distributed()
     newton = pp.solvers.NewtonSolver(linear_solver=_DistributedLinearSolver())
     assert newton.supports_distributed()
+
+
+def test_convergence_is_checked_with_the_layout_of_the_assembled_vectors():
+    """The convergence criteria get vectors of the active variables and equations, and
+    the indexers that describe them. The solution and the residual are laid out by these
+    indexers, block by block."""
+    from porepy.applications.md_grids.model_geometries import (
+        SquareDomainOrthogonalFractures,
+    )
+
+    class Model(SquareDomainOrthogonalFractures, pp.SinglePhaseFlow):
+        pass
+
+    # Two fractures, so that there are several interfaces to order.
+    model = Model({"times_to_export": [], "fracture_indices": [0, 1]})
+    model.prepare_simulation()
+    system = model.equation_system
+    # Different values in every dof, so that blocks of the vectors cannot be mixed up.
+    rng = np.random.default_rng(0)
+    system.set_variable_values(rng.random(system.num_dofs()), iterate_index=0)
+
+    # The interface flux is solved for alone.
+    criterion = LayoutCheckingCriterion(require_nonzero_residual=True)
+    solver = pp.solvers.NewtonSolver(
+        params={"nl_convergence_criteria": {"layout": criterion}},
+        variable_tags=[pp.solvers.DefaultVariableTags.interface_darcy_flux],
+        equation_tags=[pp.solvers.DefaultEquationTags.interface_darcy_flux],
+    )
+    solver.solve(model)
+
+    assert criterion.num_checks > 0

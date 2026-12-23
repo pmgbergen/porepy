@@ -27,8 +27,17 @@ from porepy.viz.solver_statistics import SolverStatisticsFactory
 class MockEquationSystem:
     """Used internally in MockModel."""
 
-    equation_indexer = pp.ad.EquationIndexer(indices={})
-    variable_indexer = pp.ad.VariableIndexer(indices={})
+    # The sizes agree with the vectors below: the solution and the increment have four
+    # entries, the residual has one.
+    variable_indexer = pp.ad.VariableIndexer(
+        {pp.ad.Variable("x", pp.ad.GridEntities(cells=1), pp.CartGrid(4)): np.arange(4)}
+    )
+    equation_indexer = pp.ad.EquationIndexer(
+        {pp.ad.EquationOnDomain("y", pp.CartGrid(1)): np.arange(1)}
+    )
+
+    def construct_assembled_matrix_indexers(self, equations=None, variables=None):
+        return self.equation_indexer, self.variable_indexer
 
     def assemble(self, evaluate_jacobian: bool = True, **kwargs):
         if not evaluate_jacobian:
@@ -37,19 +46,21 @@ class MockEquationSystem:
         return pp.solvers.LinearSystem(
             matrix=csr_matrix(np.array([[1.0]])),
             rhs=np.array([1e-11]),
-            equation_indexer=pp.ad.EquationIndexer(indices={}),
-            variable_indexer=pp.ad.VariableIndexer(indices={}),
+            equation_indexer=self.equation_indexer,
+            variable_indexer=self.variable_indexer,
         )
 
     def get_variable_values(
         self, iterate_index: int, variables: list[pp.ad.Variable] | None = None
     ):
         assert iterate_index == 0
-        return np.ones(5)
+        return np.ones(4)
 
 
 class MockMixedDimensionalGrid:
     """Used internally in MockModel."""
+
+    comm = pp.Communicator()
 
     def subdomains(self):
         return []

@@ -13,9 +13,8 @@ import logging
 
 import porepy as pp
 from porepy.models.metric import (
-    EquationBasedEuclideanMetric,
+    BlockEuclideanMetric,
     EquationBasedLebesgueMetric,
-    VariableBasedEuclideanMetric,
 )
 
 
@@ -78,9 +77,7 @@ def run_example():
         {
             "res_rel": pp.solvers.ResidualBasedRelativeCriterion(
                 tol=1e-5,
-                metric=EquationBasedLebesgueMetric(
-                    model=model_2d, equation_tags=mechanics_equations
-                ),
+                metric=EquationBasedLebesgueMetric(),
             ),
         }
     )
@@ -88,9 +85,7 @@ def run_example():
         {
             "inc_abs": pp.solvers.IncrementBasedAbsoluteCriterion(
                 tol=1e-5,
-                metric=VariableBasedEuclideanMetric(
-                    model=model_2d, variable_tags=flow_variables
-                ),
+                metric=BlockEuclideanMetric(),
             )
         }
     )
@@ -99,9 +94,7 @@ def run_example():
         {
             "res_abs": pp.solvers.ResidualBasedAbsoluteCriterion(
                 tol=1e-5,
-                metric=EquationBasedEuclideanMetric(
-                    model=model_2d, equation_tags=mechanics_equations
-                ),
+                metric=BlockEuclideanMetric(),
             ),
         }
     )

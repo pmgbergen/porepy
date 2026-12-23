@@ -16,6 +16,7 @@ import pytest
 from deepdiff import DeepDiff
 
 import porepy as pp
+from porepy.applications.test_utils.mock_metrics_helpers import mock_indexer, mock_model
 
 # Import "non-public" classes.
 from porepy.numerics.solvers.convergence_check import (
@@ -39,12 +40,15 @@ from porepy.numerics.solvers.convergence_check import (
 # Reused custom metrics for convergence criteria tests.
 def single_physics_metric():
     """Immitate single physics metric like pp.EuclideanMetric."""
-    return lambda x: {"norm": np.linalg.norm(x)}
+    return lambda x, model, indexer: {"norm": np.linalg.norm(x)}
 
 
 def multiphysics_metric():
-    """Immitate dict-based metric like pp.VariableBasedEuclideanMetric."""
-    return lambda x: {"a": np.linalg.norm(x), "b": 2.0 * np.linalg.norm(x)}
+    """Immitate dict-based metric like pp.BlockEuclideanMetric."""
+    return lambda x, model, indexer: {
+        "a": np.linalg.norm(x),
+        "b": 2.0 * np.linalg.norm(x),
+    }
 
 
 def multiphysics_check(info, expected_value):
@@ -323,7 +327,14 @@ def test_convergence_info_history():
 def test_nan_divergence_criterion(CriterionClass, key, value, expected_status):
     """Test of the general NanDivergenceCriterion."""
     crit = CriterionClass()
-    status = crit.check(**{key: np.array([value])})
+    indexer = mock_indexer(1)
+    status = crit.check(
+        **{key: np.array([value])},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
 
 
@@ -374,7 +385,14 @@ def test_absolute_convergence_criterion(
 ):
     """Test of the general AbsoluteConvergenceCriterion."""
     crit = CriterionClass(tol=tol, metric=metric())
-    status, info = crit.check(**{key: np.array(value)})
+    indexer = mock_indexer(np.size(value))
+    status, info = crit.check(
+        **{key: np.array(value)},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
     if "norm" in info:
         # Check to single_physics_metric.
@@ -411,7 +429,14 @@ def test_absolute_divergence_criterion(
 ):
     """Test of the general AbsoluteDivergenceCriterion."""
     crit = CriterionClass(tol=tol, metric=metric())
-    status = crit.check(**{key: np.array(value)})
+    indexer = mock_indexer(np.size(value))
+    status = crit.check(
+        **{key: np.array(value)},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
 
 
@@ -458,7 +483,14 @@ def test_relative_convergence_criterion_single_physics(
 ):
     """Test of the general RelativeConvergenceCriterion with a single physics metric."""
     crit = CriterionClass(tol=tol, metric=single_physics_metric())
-    status, info = crit.check(**{key: np.array(value), reference_key: reference_value})
+    indexer = mock_indexer(np.size(value))
+    status, info = crit.check(
+        **{key: np.array(value), reference_key: reference_value},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
     assert np.isclose(info["norm"], expected_info)
 
@@ -500,7 +532,14 @@ def test_relative_convergence_criterion_multiphysics(
 ):
     """Test of the general RelativeConvergenceCriterion for a multiphysics metric."""
     crit = CriterionClass(tol=tol, metric=multiphysics_metric())
-    status, info = crit.check(**{key: np.array(value), reference_key: reference_value})
+    indexer = mock_indexer(np.size(value))
+    status, info = crit.check(
+        **{key: np.array(value), reference_key: reference_value},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
     # Do not use the multiphysics check here, as the relative norm cancels the scaling.
     assert np.isclose(info["a"], expected_info)
@@ -549,7 +588,14 @@ def test_relative_divergence_criterion(
 ):
     """Test of the general RelativeDivergenceCriterion."""
     crit = CriterionClass(tol=tol, metric=metric())
-    status = crit.check(**{key: np.array(value), reference_key: reference_value})
+    indexer = mock_indexer(np.size(value))
+    status = crit.check(
+        **{key: np.array(value), reference_key: reference_value},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
 
 
@@ -595,7 +641,14 @@ def test_combined_convergence_criterion(
         rtol=1e-2,
         metric=metric(),
     )
-    status, info = crit.check(**{key: np.array(value), reference_key: reference_value})
+    indexer = mock_indexer(np.size(value))
+    status, info = crit.check(
+        **{key: np.array(value), reference_key: reference_value},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
     if "norm" in info:
         # Check to single_physics_metric.
@@ -640,7 +693,14 @@ def test_combined_divergence_criterion(
 ):
     """Test of the CombinedDivergenceCriterion."""
     crit = CriterionClass(atol=1e-2, rtol=1e-2, metric=metric())
-    status = crit.check(**{key: np.array(value), reference_key: reference_value})
+    indexer = mock_indexer(np.size(value))
+    status = crit.check(
+        **{key: np.array(value), reference_key: reference_value},
+        model=mock_model(),
+        indexer=indexer,
+        increment_indexer=indexer,
+        residual_indexer=indexer,
+    )
     assert status == expected_status
 
 
@@ -691,7 +751,10 @@ def test_convergence_criteria_collection(
         {"crit_single": crit_single, "crit_multi": crit_multi}
     )
 
-    status, info = criteria.check(value=np.array([value]))
+    indexer = mock_indexer(1)
+    status, info = criteria.check(
+        value=np.array([value]), model=mock_model(), indexer=indexer
+    )
     assert status["crit_single"] == expected_status_crit_single
     assert status["crit_multi"] == expected_status_crit_multi
     if expected_status_collection == ConvergenceStatus.CONVERGED:
@@ -746,7 +809,10 @@ def test_divergence_criteria_collection(
         {"crit_single": crit_single, "crit_multi": crit_multi}
     )
 
-    status = criteria.check(value=np.array([value]))
+    indexer = mock_indexer(1)
+    status = criteria.check(
+        value=np.array([value]), model=mock_model(), indexer=indexer
+    )
     assert status["crit_single"] == expected_status_crit_single
     assert status["crit_multi"] == expected_status_crit_multi
     if expected_status_collection == ConvergenceStatus.CONVERGED:

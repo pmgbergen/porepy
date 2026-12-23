@@ -264,8 +264,7 @@ from porepy import applications
 from porepy.models.metric import (
     Metric,
     EuclideanMetric,
-    VariableBasedEuclideanMetric,
-    EquationBasedEuclideanMetric,
+    BlockEuclideanMetric,
     VariableBasedLebesgueMetric,
     EquationBasedLebesgueMetric,
 )

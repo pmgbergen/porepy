@@ -34,6 +34,7 @@ import pytest
 
 import porepy as pp
 from porepy.applications.test_utils import models
+from porepy.applications.test_utils.mock_metrics_helpers import mock_indexer, mock_model
 from porepy.applications.test_utils.vtk import compare_pvd_files, compare_vtu_files
 from porepy.models.metric import EuclideanMetric
 from porepy.numerics.solvers.convergence_check import (
@@ -762,12 +763,15 @@ def test_check_convergence(
         }
     )
     # Check convergence.
-    convergence_status, _ = convergence_criteria.check(
-        increment=nonlinear_increment, residual=residual
+    values = dict(
+        increment=nonlinear_increment,
+        residual=residual,
+        model=mock_model(),
+        increment_indexer=mock_indexer(nonlinear_increment.size),
+        residual_indexer=mock_indexer(residual.size),
     )
-    divergence_status = divergence_criteria.check(
-        increment=nonlinear_increment, residual=residual
-    )
+    convergence_status, _ = convergence_criteria.check(**values)
+    divergence_status = divergence_criteria.check(**values)
 
     # Condense the two statuses into one.
     status = convergence_status.union(divergence_status)

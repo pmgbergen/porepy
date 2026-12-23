@@ -4,17 +4,47 @@ import numpy as np
 import pytest
 
 import porepy as pp
+from porepy.applications.test_utils.mock_metrics_helpers import LayoutCheckingCriterion
 from porepy.numerics.ad.indexers import EquationOnDomain
 from porepy.numerics.ad.operators import Variable
+from porepy.numerics.solvers import sequential_nonlinear_solver
 from porepy.numerics.solvers.convergence_check import ConvergenceStatus
 from porepy.numerics.solvers.nonlinear_solvers import NonlinearSolverStatus
+
+
+def _make_var(name: str):
+    """Create a variable for tests in this file."""
+    return pp.ad.Variable(
+        name=name, ndof=pp.ad.GridEntities(cells=1), domain=pp.CartGrid(1)
+    )
+
+
+def _make_eq(name: str):
+    """Create an equation for tests in this file."""
+    return pp.ad.EquationOnDomain(name=name, domain=pp.CartGrid(1))
+
+
+# Variables and equations for the tests.
+variables_a = [_make_var(name) for name in ["a1", "a2", "a3"]]
+variables_b = [_make_var(name) for name in ["b1", "b2"]]
+variables_c = [_make_var(name) for name in ["c1"]]
+equations_a = [_make_eq(name) for name in ["A1"]]
+equations_b = [_make_eq(name) for name in ["B1", "B2", "B3"]]
+equations_c = [_make_eq(name) for name in ["C1", "C2"]]
 
 
 class MockEquationSystem:
     """Equation-system mock with an empty solution and residual vectors."""
 
     variables = []
-    equation_indexer = pp.ad.EquationIndexer(indices={})
+    # All equations and variables are registered with empty dofs, which corresponds the
+    # mock methods below.
+    equation_indexer = pp.ad.EquationIndexer(
+        {eq: np.zeros(0, dtype=int) for eq in equations_a + equations_b + equations_c}
+    )
+    variable_indexer = pp.ad.VariableIndexer(
+        {var: np.zeros(0, dtype=int) for var in variables_a + variables_b + variables_c}
+    )
 
     def get_variable_values(self, variables, iterate_index):
         return np.zeros(0)
@@ -22,6 +52,9 @@ class MockEquationSystem:
     def assemble(self, evaluate_jacobian, equations):
         assert evaluate_jacobian is False
         return np.zeros(0)
+
+    def construct_assembled_matrix_indexers(self, equations, variables):
+        return self.equation_indexer, self.variable_indexer
 
 
 class MockSuccess(pp.solvers.NonlinearSolverStatusConverged):
@@ -44,18 +77,6 @@ class MockFailure(pp.solvers.NonlinearSolverStatusFailed):
 
     def number_of_iterations(self) -> int:
         return 1
-
-
-def _make_var(name: str):
-    """Create a variable for tests in this file."""
-    return pp.ad.Variable(
-        name=name, ndof=pp.ad.GridEntities(cells=1), domain=pp.CartGrid(1)
-    )
-
-
-def _make_eq(name: str):
-    """Create an equation for tests in this file."""
-    return pp.ad.EquationOnDomain(name=name, domain=pp.CartGrid(1))
 
 
 class MockInnerSolver(pp.solvers.NonlinearSolverBase):
@@ -90,15 +111,6 @@ class MockInnerSolver(pp.solvers.NonlinearSolverBase):
             return MockFailure()
 
 
-# Variables and equations for the tests.
-variables_a = [_make_var(name) for name in ["a1", "a2", "a3"]]
-variables_b = [_make_var(name) for name in ["b1", "b2"]]
-variables_c = [_make_var(name) for name in ["c1"]]
-equations_a = [_make_eq(name) for name in ["A1"]]
-equations_b = [_make_eq(name) for name in ["B1", "B2", "B3"]]
-equations_c = [_make_eq(name) for name in ["C1", "C2"]]
-
-
 class MockConvergenceCriterion(pp.solvers.ConvergenceCriterion):
     """Convergence criterion mock that succeeds after a prescribed count."""
 
@@ -124,6 +136,7 @@ def test_failing_sequential_solver(divergence_criteria_provided: bool):
     """Test sequential solver failure when outer convergence is not reached."""
     max_iter = 5
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
     solver = pp.solvers.SequentialNonlinearSolver(
         max_iterations=max_iter,
@@ -166,6 +179,7 @@ def test_sequential_solver_failing_subsolvers():
     """Test outer convergence despite a failing subsolver."""
     iters_to_converge = 3
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
     solver = pp.solvers.SequentialNonlinearSolver(
         subsolvers=[
@@ -238,6 +252,7 @@ def test_active_equations_variables(
         ],
     )
     model = pp.SinglePhaseFlow()
+    model.mdg = pp.MixedDimensionalGrid()
     model.equation_system = MockEquationSystem()
 
     # Expected equations and variables should be non-duplicating lists with preserved
@@ -253,3 +268,40 @@ def test_active_equations_variables(
         dict.fromkeys(var for vars in active_variables_per_solver for var in vars)
     )
     assert actual_active_variables == expected_active_variables
+
+
+def test_convergence_is_checked_with_the_layout_of_the_assembled_vectors():
+    """The solution and the residual are assembled in the order of the equation system,
+    whatever the order in which the subsolvers list their variables and equations. The
+    indexers that the criteria get describe the vectors they are given."""
+    from porepy.applications.md_grids.model_geometries import (
+        SquareDomainOrthogonalFractures,
+    )
+
+    class Model(SquareDomainOrthogonalFractures, pp.SinglePhaseFlow):
+        pass
+
+    model = Model({"times_to_export": [], "fracture_indices": [0]})
+    model.prepare_simulation()
+    system = model.equation_system
+    # Different values in every dof, so that blocks of the vectors cannot be mixed up.
+    rng = np.random.default_rng(0)
+    system.set_variable_values(rng.random(system.num_dofs()), iterate_index=0)
+    # Reversing the order of equations and variables.
+    equations = list(reversed(system.equation_indexer.indices))
+    variables = list(reversed(system.variable_indexer.indices))
+    assert equations != list(system.equation_indexer.indices)
+    criterion = LayoutCheckingCriterion(require_nonzero_residual=True)
+    # Two subsolvers, listing the operators in an order that is neither that of the
+    # system nor its reverse.
+    assert len(equations) > 2
+    solver = pp.solvers.SequentialNonlinearSolver(
+        subsolvers=[
+            MockInnerSolver([True], [equations[-1]], [variables[-1]]),
+            MockInnerSolver([True], equations[:-1], variables[:-1]),
+        ],
+        convergence_criteria=pp.solvers.ConvergenceCriteria({"layout": criterion}),
+    )
+    solver.solve(model)
+
+    assert criterion.num_checks > 0

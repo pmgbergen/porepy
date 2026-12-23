@@ -223,6 +223,14 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
             full_residual = model.equation_system.assemble(
                 evaluate_jacobian=False, equations=self.get_active_equations(model)
             )
+            # The layout of the vectors above is that of an assembled system, which is
+            # not necessarily the order of the active variables and equations.
+            equation_indexer, variable_indexer = (
+                model.equation_system.construct_assembled_matrix_indexers(
+                    equations=self.get_active_equations(model),
+                    variables=self.get_active_variables(model),
+                )
+            )
             convergence_status, divergence_status, convergence_info = check_convergence(
                 convergence_criteria=self.convergence_criteria,
                 divergence_criteria=self.divergence_criteria,
@@ -230,6 +238,9 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
                 solution=new_iterate,
                 residual=full_residual,
                 iteration_index=iteration_index + 1,
+                model=model,
+                increment_indexer=variable_indexer,
+                residual_indexer=equation_indexer,
             )
             # Iteration index is off by one, because MaxIterationsCriterion explicitly
             # starts count from 1, see its docstring.
