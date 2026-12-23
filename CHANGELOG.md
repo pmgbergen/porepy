@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1891: Metrics and convergence criteria work with MPI.
 PR 1890: Metrics and convergence criteria get the model and the indexer of the vector
     when applied. The tags of metrics are removed.
 PR 1872: Introduced `Indexer.owned` method, a boolean mask for DoFs owned by a process.

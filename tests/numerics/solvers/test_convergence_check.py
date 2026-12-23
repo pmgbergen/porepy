@@ -16,6 +16,7 @@ import pytest
 from deepdiff import DeepDiff
 
 import porepy as pp
+from porepy.applications.test_utils.mock_communicator import SecondOfTwoProcesses
 from porepy.applications.test_utils.mock_metrics_helpers import mock_indexer, mock_model
 
 # Import "non-public" classes.
@@ -821,3 +822,125 @@ def test_divergence_criteria_collection(
         assert status.is_failed()
     else:
         assert False
+
+
+# ! ---- MPI-related tests ---- !
+
+
+@pytest.mark.parametrize(
+    ("CriterionClass", "key"),
+    [
+        (pp.solvers.IncrementBasedNanCriterion, "increment"),
+        (pp.solvers.ResidualBasedNanCriterion, "residual"),
+    ],
+)
+def test_nan_criterion_fails_on_all_processes(CriterionClass, key):
+    """Processes must take the same decision. A process without NaN fails if another
+    one has NaN, or it would go on iterating alone."""
+    # The other process reports 1.0, i.e. "true".
+    clean = np.ones(4)
+    model = mock_model(SecondOfTwoProcesses(others=[1.0]))
+    assert CriterionClass().check(**{key: clean}, model=model) == (
+        ConvergenceStatus.FAILED
+    )
+    # Nobody has NaN.
+    model = mock_model(SecondOfTwoProcesses(others=[0.0]))
+    assert CriterionClass().check(**{key: clean}, model=model) == (
+        ConvergenceStatus.CONVERGED
+    )
+    # This process has NaN in a ghost entry: the run is failed everywhere.
+    model = mock_model(SecondOfTwoProcesses(others=[0.0]))
+    values = np.array([np.nan, 1.0, 1.0, 1.0])
+    assert CriterionClass().check(**{key: values}, model=model) == (
+        ConvergenceStatus.FAILED
+    )
+
+    # This process has NaN in an owned entry: the run is failed everywhere.
+    model = mock_model(SecondOfTwoProcesses(others=[0.0]))
+    values = np.array([1.0, 1.0, np.nan, 1.0])
+    assert CriterionClass().check(**{key: values}, model=model) == (
+        ConvergenceStatus.FAILED
+    )
+
+
+def _criteria():
+    """Every criterion that reduces over processes, with the given metric."""
+    return {
+        "absolute": lambda metric: AbsoluteConvergenceCriterion(tol=1.0, metric=metric),
+        "absolute_div": lambda metric: AbsoluteDivergenceCriterion(
+            tol=1.0, metric=metric
+        ),
+        "relative": lambda metric: RelativeConvergenceCriterion(tol=1.0, metric=metric),
+        "relative_div": lambda metric: RelativeDivergenceCriterion(
+            tol=1.0, metric=metric
+        ),
+        "combined": lambda metric: CombinedConvergenceCriterion(
+            atol=1.0, rtol=1.0, metric=metric
+        ),
+        "combined_div": lambda metric: CombinedDivergenceCriterion(
+            atol=1.0, rtol=1.0, metric=metric
+        ),
+        "increment_absolute": lambda metric: pp.solvers.IncrementBasedAbsoluteCriterion(
+            tol=1.0, metric=metric
+        ),
+        "residual_relative": lambda metric: pp.solvers.ResidualBasedRelativeCriterion(
+            tol=1.0, metric=metric
+        ),
+        "nan": lambda metric: NanDivergenceCriterion(),
+        "increment_nan": lambda metric: pp.solvers.IncrementBasedNanCriterion(),
+        "max_iterations": lambda metric: pp.solvers.MaxIterationsCriterion(
+            max_iterations=5
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "metric",
+    [
+        pp.EuclideanMetric(),
+        pp.BlockEuclideanMetric(),
+        # Lebesgue metrics are not included because they would require a more
+        # sophisticated model setup.
+    ],
+)
+@pytest.mark.parametrize("criterion_name", list(_criteria()))
+def test_criteria_make_the_same_collective_calls_whatever_the_local_data(
+    criterion_name, metric
+):
+    """All processes must make the same reductions in the same order, or they wait for
+    each other forever. So the calls cannot depend on the data of this process, e.g. by
+    returning early when it converged or when its part is empty or contains NaN."""
+    data = [
+        np.full(4, 1e-6),  # All converged.
+        np.full(4, 1e6),  # Not converged, diverged.
+        np.array([1e-6, 1e-6, 1, 1]),  # Other converged, I continue iterating.
+        np.array([1, 1, 1e-6, 1e-6]),  # I converged, other continues iterating.
+        np.array([1e6, 1e6, 1, 1]),  # Other diverged, I continue iterating.
+        np.array([1, 1, 1e6, 1e6]),  # I diverged, other continues iterating.
+        np.array([1e-6, 1e-6, 1e6, 1e6]),  # Other converged, I diverged.
+        np.array([1e6, 1e6, 1e-6, 1e-6]),  # Other diverged, I converged.
+        np.array([np.nan, 1.0, 1.0, 1.0]),  # Other has a nan.
+        np.array([1.0, 1.0, np.nan, 1.0]),  # I have a nan.
+    ]
+    calls = []
+    for values in data:
+        comm = SecondOfTwoProcesses()
+        indexer = mock_indexer(4)
+        reference = np.ones(4)
+        # Every keyword is given. A criterion takes those it needs and ignores the rest.
+        _criteria()[criterion_name](metric).check(
+            value=values,
+            increment=values,
+            residual=values,
+            reference=reference,
+            reference_increment=reference,
+            reference_residual=reference,
+            num_iterations=1,
+            model=mock_model(comm),
+            indexer=indexer,
+            increment_indexer=indexer,
+            residual_indexer=indexer,
+        )
+        calls.append(comm.calls)
+
+    assert all(c == calls[0] for c in calls)

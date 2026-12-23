@@ -26,6 +26,7 @@ from porepy.applications.md_grids.domains import nd_cube_domain
 from porepy.applications.md_grids.model_geometries import (
     SquareDomainOrthogonalFractures,
 )
+from porepy.applications.test_utils.mock_communicator import SecondOfTwoProcesses
 from porepy.applications.test_utils.mock_metrics_helpers import mock_indexer, mock_model
 
 
@@ -570,54 +571,171 @@ def test_metrics_read_the_blocks_by_the_layout_of_the_given_indexer(
         )
 
 
-# ! ---- Names without entries and the norm of the Lebesgue metrics ---- !
+# ! ---- MPI-related tests ---- !
+#
+# The tests run with a sequential communicator and with a mock of the parallel
+# communicator. The result should be the same in both. Both communicators trace their
+# reductions, so that the tests also check that every process makes the same ones.
 
 
-def _two_names_indexer(has_b: bool) -> pp.ad.VariableIndexer:
-    """Variables "a" and "b". "b" has no entries on this process if requested."""
+class TracingCommunicator(pp.Communicator):
+    """Sequential communicator that records its reductions in ``calls``."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def _allreduce(self, value, op):
+        self.calls.append(op)
+        return super()._allreduce(value, op)
+
+
+COMMUNICATORS = [
+    pytest.param(TracingCommunicator, id="sequential"),
+    pytest.param(SecondOfTwoProcesses, id="two_processes"),
+]
+
+
+def _two_names_indexer(num_b: int) -> pp.ad.VariableIndexer:
+    """Variables "a", with the DoFs 0 and 1, and "b", with ``num_b`` DoFs after them."""
     grid = pp.CartGrid([2, 1])
     one_dof = pp.ad.GridEntities(cells=1)
     return pp.ad.VariableIndexer(
         {
             pp.ad.Variable("a", one_dof, grid): np.array([0, 1]),
-            pp.ad.Variable("b", one_dof, grid): (
-                np.array([2, 3]) if has_b else np.zeros(0, dtype=int)
-            ),
+            pp.ad.Variable("b", one_dof, grid): np.arange(2, 2 + num_b),
         }
     )
 
 
-def test_norms_by_name_leave_out_names_without_entries():
-    """Names that have no entries on any domain are not in the result."""
-    indexer = _two_names_indexer(has_b=False)
-    norms = pp.BlockEuclideanMetric()(np.ones(indexer.size), mock_model(), indexer)
+@pytest.mark.parametrize(
+    "make_comm, values",
+    [
+        (TracingCommunicator, [1.0, 2.0, 3.0, 4.0]),
+        # The process owns the last two entries, the other one the first two. The ghosts
+        # hold garbage. The other process reduces the sum of squares and the size.
+        (lambda: SecondOfTwoProcesses(others=[5.0, 2]), [np.nan, 1e10, 3.0, 4.0]),
+    ],
+    ids=["sequential", "two_processes"],
+)
+def test_euclid_whole_vector(make_comm, values):
+    """The norm combines the owned entries of all processes, and does not see ghosts.
+    The whole vector is [1, 2, 3, 4]."""
+    comm = make_comm()
+    values = np.array(values)
+    norm = pp.EuclideanMetric()(values, mock_model(comm), mock_indexer(4))["norm"]
+    assert np.isclose(norm, np.linalg.norm([1.0, 2.0, 3.0, 4.0]) / 2)
+    assert comm.calls == ["sum", "sum"]
+
+
+@pytest.mark.parametrize(
+    "make_comm, expected",
+    [
+        # Nowhere any entries: the norm is zero, there is nothing to divide by.
+        (TracingCommunicator, 0.0),
+        # No entries here, e.g. no cells of a fracture. The other process has two, with
+        # the sum of squares 25.
+        (lambda: SecondOfTwoProcesses(others=[25.0, 2]), np.sqrt(25 / 2)),
+    ],
+    ids=["sequential", "two_processes"],
+)
+def test_euclid_empty(make_comm, expected):
+    """A process without entries takes part, and the norm is that of the others."""
+    comm = make_comm()
+    norm = pp.EuclideanMetric()(np.zeros(0), mock_model(comm), mock_indexer(0))["norm"]
+    assert np.isclose(norm, expected)
+    assert comm.calls == ["sum", "sum"]
+
+
+@pytest.mark.parametrize(
+    "make_comm, values",
+    [
+        (TracingCommunicator, [1.0, 3.0, 2.0, 4.0]),
+        # The other process owns one entry of each name: 1 of "a" and 2 of "b". This
+        # process owns the second entry of each name, the first one is a ghost.
+        (
+            lambda: SecondOfTwoProcesses(others=[1, 1.0, 1, 4.0]),
+            [np.nan, 3.0, 1e10, 4.0],
+        ),
+    ],
+    ids=["sequential", "two_processes"],
+)
+def test_block_owned(make_comm, values):
+    """Each name is normalized by the number of its owned entries on all processes. In
+    the whole vector, "a" is [1, 3] and "b" is [2, 4]."""
+    comm = make_comm()
+    indexer = _two_names_indexer(num_b=2)
+    norms = pp.BlockEuclideanMetric()(np.array(values), mock_model(comm), indexer)
+    assert np.isclose(norms["a"], np.linalg.norm([1.0, 3.0]) / np.sqrt(2))
+    assert np.isclose(norms["b"], np.linalg.norm([2.0, 4.0]) / np.sqrt(2))
+    # The number of entries and the sum of squares, for each name.
+    assert comm.calls == ["sum"] * 4
+
+
+@pytest.mark.parametrize(
+    "make_comm, values, num_b",
+    [
+        (TracingCommunicator, [1.0, 3.0, 2.0], 1),
+        # No entry of "b" here, the other process owns one DoF, with the value 2. If
+        # this process skipped the reductions for "b", the other one would wait forever.
+        (
+            lambda: SecondOfTwoProcesses(others=[1, 1.0, 1, 4.0]),
+            [np.nan, 3.0],
+            0,
+        ),
+    ],
+    ids=["sequential", "two_processes"],
+)
+def test_block_name_empty_here(make_comm, values, num_b):
+    """A process without entries of a name takes part in its reductions."""
+    comm = make_comm()
+    indexer = _two_names_indexer(num_b)
+    norms = pp.BlockEuclideanMetric()(np.array(values), mock_model(comm), indexer)
+    assert np.isclose(norms["a"], np.linalg.norm([1.0, 3.0]) / np.sqrt(2))
+    assert np.isclose(norms["b"], 2.0)
+    assert comm.calls == ["sum"] * 4
+
+
+@pytest.mark.parametrize("make_comm", COMMUNICATORS)
+def test_block_name_nowhere(make_comm):
+    """A name without entries on any process is left out."""
+    indexer = _two_names_indexer(num_b=0)
+    values = np.ones(indexer.size)
+    norms = pp.BlockEuclideanMetric()(values, mock_model(make_comm()), indexer)
     assert set(norms) == {"a"}
 
 
-def test_variable_lebesgue_norm_of_ones_is_the_root_of_the_volume():
-    """The L2 norm of 1 is the root of the volume of the domain."""
+@pytest.mark.parametrize("make_comm", COMMUNICATORS)
+def test_variable_lebesgue_owned(make_comm):
+    """The L2 norm of 1 is the root of the volume of the owned cells. Ghost cells are
+    left out, so that the processes add up to the whole domain."""
     model = DummyModel()
     model.prepare_simulation()
     sd = model.mdg.subdomains()[0]
+    model.mdg.comm = comm = make_comm()
+    owned = comm.owned_cells(sd)
     ones = np.ones(model.equation_system.num_dofs())
 
-    norms = pp.VariableBasedLebesgueMetric()(
-        ones, model, model.equation_system.variable_indexer
-    )
+    indexer = model.equation_system.variable_indexer
+    norms = pp.VariableBasedLebesgueMetric()(ones, model, indexer)
 
-    assert np.isclose(norms["dummy_variable_x"], np.sqrt(sd.cell_volumes.sum()))
+    assert np.isclose(norms["dummy_variable_x"], np.sqrt(sd.cell_volumes[owned].sum()))
+    assert comm.calls == ["sum"] * len(norms)  # One reduction per name.
 
 
-def test_equation_lebesgue_norm_of_a_unit_density_is_the_root_of_the_volume():
-    """The residual of a field of density 1 is the cell volumes, since residuals are
-    extensive. The L2 norm of that field is the root of the volume of the domain."""
+@pytest.mark.parametrize("make_comm", COMMUNICATORS)
+def test_equation_lebesgue_owned(make_comm):
+    """The L2 norm of a residual of density 1, which is the cell volumes, is the root
+    of the volume of the owned cells."""
     model = DummyModel()
     model.prepare_simulation()
     sd = model.mdg.subdomains()[0]
+    model.mdg.comm = comm = make_comm()
+    owned = comm.owned_cells(sd)
     indexer = model.equation_system.equation_indexer
     # The only equation, "sd_eq", has one value per cell of the subdomain.
     assert indexer.size == sd.num_cells
 
     norms = pp.EquationBasedLebesgueMetric()(sd.cell_volumes.copy(), model, indexer)
 
-    assert np.isclose(norms["sd_eq"], np.sqrt(sd.cell_volumes.sum()))
+    assert np.isclose(norms["sd_eq"], np.sqrt(sd.cell_volumes[owned].sum()))
+    assert comm.calls == ["sum"] * len(norms)  # One reduction per name.

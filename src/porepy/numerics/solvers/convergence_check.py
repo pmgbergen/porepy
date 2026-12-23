@@ -335,7 +335,7 @@ class NanDivergenceCriterion(DivergenceCriterion):
         """Check for NaN values in the nonlinear increment and residual.
 
         Parameters:
-            model: The PorePy model. Not used by this criterion.
+            model: The PorePy model.
             value: The value to check for NaN values.
             **kwargs: Other quantities, not used.
 
@@ -343,7 +343,8 @@ class NanDivergenceCriterion(DivergenceCriterion):
             Convergence status of the non-linear iteration.
 
         """
-        if np.isnan(value).any():
+        # MPI: All entries of the process are checked, ghosts too.
+        if model.mdg.comm.any(bool(np.isnan(value).any())):
             logger.info(self.divergence_msg())
             return ConvergenceStatus.FAILED
         return ConvergenceStatus.CONVERGED
@@ -729,7 +730,7 @@ class IncrementBasedNanCriterion(NanDivergenceCriterion):
 
         Parameters:
             increment: Nonlinear increment to check for NaN values.
-            model: The PorePy model. Not used by this criterion.
+            model: The PorePy model, for the communicator of its grid.
             **kwargs: Other quantities, not used.
 
         Returns:
@@ -753,7 +754,7 @@ class ResidualBasedNanCriterion(NanDivergenceCriterion):
 
         Parameters:
             residual: Residual to check for NaN values.
-            model: The PorePy model. Not used by this criterion.
+            model: The PorePy model, for the communicator of its grid.
             **kwargs: Other quantities, not used.
 
         Returns:

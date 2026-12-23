@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from functools import partial
-from typing import cast
+from typing import Optional, cast
 
 import numpy as np
 
@@ -35,6 +35,9 @@ class Metric(ABC):
     ) -> dict[str, float]:
         """Compute the norms of an array.
 
+        In a parallel run (MPI), the norms are computed by collective operations, over
+        the whole distributed domain.
+
         Parameters:
             values: Array to compute the norms of.
             model: The PorePy model.
@@ -48,19 +51,28 @@ class Metric(ABC):
         pass
 
 
-def _normalized_euclidean_norm(values: np.ndarray) -> float:
+def _normalized_euclidean_norm(
+    values: np.ndarray, comm: pp.Communicator, global_size: Optional[float] = None
+) -> float:
     """Compute the Euclidean norm of an array, normalized by the root of its size.
 
+    MPI: The norm of the whole distributed array is computed (collective).
+
     Parameters:
-        values: Array to compute the norm of.
+        values: The entries of the array. If running with MPI, only the entities owned
+            by this process.
+        comm: The communicator of the grid.
+        global_size: The size of ``values`` over all the distributed array. If not
+            passed, computed in place by one extra reduction.
 
     Returns:
-        Normalized norm of ``values``. Zero if ``values`` is empty.
+        Normalized norm of the whole array. Zero if it is empty.
 
     """
-    return float(
-        np.linalg.norm(values) / np.sqrt(values.size) if values.size > 0 else 0.0
-    )
+    squares = comm.sum(float(np.vdot(values, values)))
+    if global_size is None:
+        global_size = comm.sum(values.size)
+    return float(np.sqrt(squares / global_size)) if global_size > 0 else 0.0
 
 
 class EuclideanMetric(Metric):
@@ -79,8 +91,11 @@ class EuclideanMetric(Metric):
     ) -> dict[str, float]:
         """Compute the Euclidean norm of an array.
 
+        MPI: The norm of the whole distributed array is computed (collective).
+
         Parameters:
-            values: Array to compute the norm of.
+            values: Array to compute the norm of, laid out by ``indexer``. If running
+                with MPI, it includes both owned and ghost entries.
             model: See :meth:`Metric.__call__`.
             indexer: See :meth:`Metric.__call__`.
 
@@ -88,7 +103,8 @@ class EuclideanMetric(Metric):
             Dictionary with the key ``"norm"`` and the norm as value.
 
         """
-        return {"norm": _normalized_euclidean_norm(values)}
+        comm = model.mdg.comm
+        return {"norm": _normalized_euclidean_norm(values[indexer.owned(comm)], comm)}
 
 
 class BlockEuclideanMetric(Metric):
@@ -110,21 +126,38 @@ class BlockEuclideanMetric(Metric):
     ) -> dict[str, float]:
         """Compute the Euclidean norm of each variable or equation.
 
+        MPI: The norms of the whole distributed arrays are computed (collective). For n
+        names, this makes 2n collective reductions. All processes must have the same
+        names, though a process may have no entries of a name, e.g. no cells of a
+        fracture.
+
         Parameters:
             values: Algebraic representation of mixed-dimensional variables or
-                equations.
+                equations, laid out by ``indexer``. If running with MPI, it holds all
+                entries stored on this process, ghosts included. Only the owned ones
+                enter the norm.
             model: See :meth:`Metric.__call__`.
             indexer: See :meth:`Metric.__call__`.
 
         Returns:
-            Dictionary mapping each name to the norm of its block of ``values``. Names
-            with no entries are left out.
+            Dictionary mapping each name to the norm of its block of ``values``. A name
+            that has no entries on any process is left out.
 
         """
+        comm = model.mdg.comm
+        owned = indexer.owned(comm)
         norms = {}
-        for name, domains in indexer.group_by_name().items():
+        # Names without entries here must be kept: a process without e.g. fracture
+        # cells still takes part in the reductions for the fracture unknowns.
+        for name, domains in indexer.group_by_name(drop_empty=False).items():
             dofs = np.concatenate(list(domains.values()))
-            norms[name] = _normalized_euclidean_norm(values[dofs])
+            # Filtering out ghost entries.
+            owned_part = values[dofs[owned[dofs]]]
+            size = comm.sum(owned_part.size)
+            if size > 0:
+                norms[name] = _normalized_euclidean_norm(
+                    owned_part, comm, global_size=size
+                )
         return norms
 
 
@@ -139,7 +172,8 @@ def _lebesgue2_norm(
     Parameters:
         model: The PorePy model, used to evaluate and integrate the norm.
         values: Algebraic representation of a mixed-dimensional variable or
-            equation.
+            equation, with an entry for each cell of ``grids`` stored on this process.
+            If running with MPI, it includes both owned and ghost entries.
         dim: Dimension of the variable or equation.
         grids: Grids over which to integrate.
 
@@ -149,19 +183,21 @@ def _lebesgue2_norm(
     """
     domain_and_range = OperatorSpace.from_domains(grids)
     l2_norm = pp.ad.Function(partial(pp.ad.l2_norm, dim), "l2_norm", domain_and_range)
-    return float(
-        np.sqrt(
-            np.sum(
-                model.equation_system.evaluate(
-                    model.volume_integral(
-                        l2_norm(values) * l2_norm(values),
-                        grids,
-                        1,
-                    )
-                )
+    integrals = cast(
+        np.ndarray,
+        model.equation_system.evaluate(
+            model.volume_integral(
+                l2_norm(values) * l2_norm(values),
+                grids,
+                1,
             )
-        )
+        ),
     )
+    comm = model.mdg.comm
+    # Count each cell once, on its owner.
+    owned = [comm.owned_cells(cast(pp.Grid, grid)) for grid in grids]
+    integrals = integrals[np.concatenate(owned)]
+    return float(np.sqrt(comm.sum(integrals)))
 
 
 class VariableBasedLebesgueMetric(Metric):
@@ -185,6 +221,10 @@ class VariableBasedLebesgueMetric(Metric):
     ) -> dict[str, float]:
         """Compute the Lebesgue L2 norm of each separate variable.
 
+        MPI: The norm of each name is a collective operation, also if this process has
+        no entries of it, e.g. no cells of a fracture. A name without entries on any
+        process has the norm zero.
+
         Parameters:
             values: Algebraic representation of a mixed-dimensional variable.
             model: See :meth:`Metric.__call__`.
@@ -200,7 +240,7 @@ class VariableBasedLebesgueMetric(Metric):
         # domains of the name.
         variables = {variable.name: variable for variable in indexer.indices}
         norms: dict[str, float] = {}
-        for name, grids_dofs in indexer.group_by_name().items():
+        for name, grids_dofs in indexer.group_by_name(drop_empty=False).items():
             dof_info = variables[name].source.dof_info
             if dof_info.faces != 0 or dof_info.nodes != 0:
                 raise NotImplementedError(
@@ -242,6 +282,10 @@ class EquationBasedLebesgueMetric(Metric):
     ) -> dict[str, float]:
         """Compute the Lebesgue L2 norm of each separate equation.
 
+        MPI: The norm of each name is a collective operation, also if this process has
+        no entries of it, e.g. no cells of a fracture. A name without entries on any
+        process has the norm zero.
+
         Parameters:
             values: Algebraic representation of a mixed-dimensional equation.
             model: See :meth:`Metric.__call__`.
@@ -254,7 +298,7 @@ class EquationBasedLebesgueMetric(Metric):
         """
         equation_system = model.equation_system
         norms: dict[str, float] = {}
-        for name, grids_dofs in indexer.group_by_name().items():
+        for name, grids_dofs in indexer.group_by_name(drop_empty=False).items():
             indices = np.concatenate(list(grids_dofs.values()))
             domains = cast(pp.GridLikeSequence, list(grids_dofs.keys()))
             equation_dim = equation_system.equations[name].target.dof_info.cells

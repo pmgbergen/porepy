@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import porepy as pp
+from porepy.applications.test_utils.mock_communicator import SecondOfTwoProcesses
 
 
 def test_failed_nonlinear_solve_dynamic_time_step():
@@ -162,14 +163,6 @@ def test_early_stop(num_steps, stop_status):
     assert time_stepper.perform_time_step.call_count == num_steps
 
 
-class _Partitioned(pp.Communicator):
-    """Pretends to be one of two processes."""
-
-    @property
-    def size(self) -> int:
-        return 2
-
-
 class _CountingSolver(pp.solvers.NewtonSolver):
     """A Newton solver that counts how often it is asked to solve, and declares whether
     it supports partitioned grids."""
@@ -200,13 +193,17 @@ def test_runner_refuses_solver_without_parallel_support():
     before anything is solved."""
     solver = _CountingSolver(distributed=False)
     with pytest.raises(RuntimeError, match="_CountingSolver does not support parallel"):
-        _stationary_runner(_Partitioned(), solver).run()
+        _stationary_runner(SecondOfTwoProcesses(), solver).run()
     assert solver.num_solves == 0
 
 
 @pytest.mark.parametrize(
     "comm, distributed",
-    [(pp.Communicator(), False), (pp.Communicator(), True), (_Partitioned(), True)],
+    [
+        (pp.Communicator(), False),
+        (pp.Communicator(), True),
+        (SecondOfTwoProcesses(), True),
+    ],
 )
 def test_runner_runs_solver_that_is_allowed(comm, distributed):
     """A solver runs on one process, or on several if it declares it supports them."""

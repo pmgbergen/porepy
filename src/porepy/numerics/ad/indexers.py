@@ -237,10 +237,16 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
         restricted, _ = self.filter_by_tags(tags=tags, model=model)
         return self.construct_restricted_indexer(restricted)
 
-    def group_by_name(self) -> dict[str, dict[pp.GridLike, np.ndarray]]:
+    def group_by_name(
+        self, drop_empty: bool = True
+    ) -> dict[str, dict[pp.GridLike, np.ndarray]]:
         """Group :attr:`indices` by operator names.
 
-        Domains with no indices are ignored.
+        Parameters:
+            drop_empty: ``default=True``
+
+                Whether to leave out the domains with no indices. If False, a name
+                is present even if it has no indices on any domain.
 
         Return:
             A nested mapping "operator_name" -> "domain" -> "indices".
@@ -248,7 +254,7 @@ class Indexer[EquationOrVariableType: (EquationOnDomain, Variable)]:
         """
         result: dict[str, dict[pp.GridLike, np.ndarray]] = {}
         for operator, indices in self.indices.items():
-            if len(indices) == 0:
+            if drop_empty and len(indices) == 0:
                 continue
             # Get by key variable.name, if not found, initialize it with an empty dict.
             # Then populate the dict with the domain and indices.
