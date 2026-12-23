@@ -159,7 +159,7 @@ class BlockEuclideanMetric(Metric):
             # dofs   = [3, 4, 5]                         # block of one name
             # owned[dofs]               -> [F, T, T]
             # dofs[owned[dofs]]         -> [4, 5]
-            # values[dofs[owned[dofs]]] -> [9.8, 3.2]
+            # values[dofs[owned[dofs]]] -> [9.8, 3.1]
 
             size = comm.sum(owned_part.size)
             if size > 0:
