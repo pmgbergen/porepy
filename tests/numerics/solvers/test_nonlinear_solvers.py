@@ -11,6 +11,7 @@ from deepdiff import DeepDiff
 from scipy.sparse import csr_matrix
 
 import porepy as pp
+from porepy.applications.test_utils.mock_communicator import SecondOfTwoProcesses
 from porepy.applications.test_utils.mock_metrics_helpers import LayoutCheckingCriterion
 from porepy.models.fluid_mass_balance import SinglePhaseFlow
 from porepy.numerics.solvers.convergence_check import (
@@ -1031,3 +1032,41 @@ def test_convergence_is_checked_with_the_layout_of_the_assembled_vectors():
     solver.solve(model)
 
     assert criterion.num_checks > 0
+
+
+class _UpdateFailsOn(MockModel):
+    """A model whose post-iteration update fails, or succeeds, as requested."""
+
+    def __init__(self, fails: bool, comm: pp.Communicator, **kwargs):
+        super().__init__(**kwargs)
+        self.fails = fails
+        self.mdg = MockMdg()
+        self.mdg.comm = comm
+
+    def after_nonlinear_iteration(self, nonlinear_increment, updated_variables=None):
+        if self.fails:
+            raise ValueError("Error during post-iteration update.")
+
+
+@pytest.mark.parametrize("this_process_fails", [True, False])
+@pytest.mark.parametrize("other_process_fails", [True, False])
+def test_processes_agree_on_a_failed_update(this_process_fails, other_process_fails):
+    """Processes must agree on whether the update failed. If it fails on one process
+    only, the other one must fail the step as well, without waiting for the convergence
+    check which the failed process never makes. If it fails nowhere, the agreement costs
+    one reduction and the solve goes on to the convergence check."""
+    # The other process reports "failed" (1.0) in the reduction after the update.
+    comm = SecondOfTwoProcesses(others=[1.0 if other_process_fails else 0.0])
+    model = _UpdateFailsOn(this_process_fails, comm, residual_history=[1.0, 0.5])
+    solver = default_newton_solver(nonlinear_increment_history=[2.0, 0.5])
+
+    status = solver.solve(model)
+
+    expected_to_fail = this_process_fails or other_process_fails
+    assert status.is_failed() == expected_to_fail
+    # The first reduction is the failure agreement.
+    assert comm.calls[0] == "max"
+    # If the step failed, it is the only one: the convergence check, which reduces
+    # norms and NaN flags, is skipped on all processes.
+    if expected_to_fail:
+        assert len(comm.calls) == 1
