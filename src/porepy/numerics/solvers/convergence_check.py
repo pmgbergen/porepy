@@ -178,11 +178,11 @@ class ConvergenceStatusHistory(dict[str, list[ConvergenceStatus]]):
 
     """
 
-    def to_str(self) -> dict:
+    def to_str(self) -> dict[str, list[str]]:
         """Convert the convergence statuses to strings.
 
         Returns:
-            dict[str, list[str]]: Convergence statuses as strings.
+            Convergence statuses as strings.
 
         """
         return {k: [str(s) for s in v] for k, v in self.items()}
@@ -234,8 +234,8 @@ class ConvergenceCriterion(ABC):
                 it needs and ignores the others.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
-            ConvergenceInfo: Information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         pass
@@ -257,8 +257,7 @@ class DivergenceCriterion(ABC):
                 it needs and ignores the others.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
-            float: Information about the convergence check.
+            Convergence status of the non-linear iteration.
 
         """
         pass
@@ -284,9 +283,8 @@ class ConvergenceCriteria(dict[str, ConvergenceCriterion]):
             **kwargs: Quantities for the convergence checks.
 
         Returns:
-            tuple[ConvergenceStatusCollection, dict]: Convergence statuses with the
-                names of the criteria as keys, and information about the
-                convergence checks (format of the values depends on used metrics).
+            Convergence statuses with the names of the criteria as keys, and information
+            about the convergence checks (format of the values depends on used metrics).
 
         """
         status = ConvergenceStatusCollection()
@@ -313,8 +311,8 @@ class DivergenceCriteria(dict[str, DivergenceCriterion]):
             **kwargs: Quantities for the divergence checks.
 
         Returns:
-            ConvergenceStatusCollection: Divergence statuses of the non-linear iteration
-                with the names of the criteria as keys.
+            Divergence statuses of the non-linear iteration with the names of the
+            criteria as keys.
 
         """
         status = ConvergenceStatusCollection()
@@ -342,7 +340,7 @@ class NanDivergenceCriterion(DivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         if np.isnan(value).any():
@@ -388,8 +386,8 @@ class AbsoluteConvergenceCriterion(AbsoluteCriterion, ConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of
-                the non-linear iteration and information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         metric_value = self.metric(value, model, indexer)
@@ -419,7 +417,7 @@ class AbsoluteDivergenceCriterion(AbsoluteCriterion, DivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         status, _ = AbsoluteConvergenceCriterion.check(
@@ -508,8 +506,8 @@ class RelativeConvergenceCriterion(RelativeCriterion, ConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-                non-linear iteration and information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         # Check if tol is np.inf - do not check convergence in this case.
@@ -569,7 +567,7 @@ class RelativeDivergenceCriterion(RelativeCriterion, DivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         status, _ = RelativeConvergenceCriterion.check(
@@ -651,8 +649,8 @@ class CombinedConvergenceCriterion(CombinedCriterion, ConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-                non-linear iteration and information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         reference_value = self.metric(reference, model, indexer)
@@ -698,7 +696,7 @@ class CombinedDivergenceCriterion(CombinedCriterion, DivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         status, _ = CombinedConvergenceCriterion.check(
@@ -735,7 +733,7 @@ class IncrementBasedNanCriterion(NanDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(model=model, value=increment)
@@ -759,7 +757,7 @@ class ResidualBasedNanCriterion(NanDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(model=model, value=residual)
@@ -785,7 +783,7 @@ class IncrementBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(model=model, indexer=increment_indexer, value=increment)
@@ -811,7 +809,7 @@ class ResidualBasedAbsoluteDivergenceCriterion(AbsoluteDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
 
@@ -840,7 +838,7 @@ class IncrementBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(
@@ -873,7 +871,7 @@ class ResidualBasedRelativeDivergenceCriterion(RelativeDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(
@@ -904,8 +902,8 @@ class IncrementBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-            non-linear iteration and information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         return super().check(model=model, indexer=increment_indexer, value=increment)
@@ -933,8 +931,8 @@ class IncrementBasedRelativeCriterion(RelativeConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-            non-linear iteration and information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         return super().check(
@@ -965,8 +963,7 @@ class ResidualBasedAbsoluteCriterion(AbsoluteConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-                non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(model=model, indexer=residual_indexer, value=residual)
@@ -994,8 +991,8 @@ class ResidualBasedRelativeCriterion(RelativeConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-                non-linear iteration and information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         return super().check(
@@ -1028,8 +1025,8 @@ class IncrementBasedCombinedCriterion(CombinedConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-                non-linear iteration and information about the convergence check.
+            Convergence status of the non-linear iteration and information about the
+            convergence check.
 
         """
         return super().check(
@@ -1062,8 +1059,8 @@ class ResidualBasedCombinedCriterion(CombinedConvergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            tuple[ConvergenceStatus, ConvergenceInfo]: Convergence status of the
-                iteration and information about the convergence check.
+            Convergence status of the iteration and information about the convergence
+            check.
 
         """
         return super().check(
@@ -1096,7 +1093,7 @@ class IncrementBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(
@@ -1129,7 +1126,7 @@ class ResidualBasedCombinedDivergenceCriterion(CombinedDivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         return super().check(
@@ -1158,7 +1155,7 @@ class MaxIterationsCriterion(DivergenceCriterion):
             **kwargs: Other quantities, not used.
 
         Returns:
-            ConvergenceStatus: Convergence status of the non-linear iteration.
+            Convergence status of the non-linear iteration.
 
         """
         if num_iterations >= self.max_iterations:
