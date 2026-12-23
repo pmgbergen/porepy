@@ -78,7 +78,7 @@ class Communicator:
         return bool(self._allreduce(float(bool(flag)), "max"))
 
     def all(self, flag: bool) -> bool:
-        """Whether ``flag`` is true on all process.
+        """Whether ``flag`` is true on all processes.
 
         Parameters:
             flag: The condition on this process.
