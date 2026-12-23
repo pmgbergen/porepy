@@ -136,6 +136,14 @@ def test_add_subdomains_duplicate_id():
     assert len(mdg.subdomains()) == 1
 
 
+def test_add_subdomains_duplicate_id_among_new_grids():
+    # Two new grids that share an ID, added in one call. Nothing must be added.
+    mdg = pp.MixedDimensionalGrid()
+    with pytest.raises(ValueError, match="not unique"):
+        mdg.add_subdomains([MockGrid(1, id=42), MockGrid(1, id=42)])
+    assert len(mdg.subdomains()) == 0
+
+
 def test_add_interface_duplicate_id():
     # Two distinct interfaces sharing an ID. Should raise an exception.
     mdg = pp.MixedDimensionalGrid()

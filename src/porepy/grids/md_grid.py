@@ -459,10 +459,12 @@ class MixedDimensionalGrid:
         if any([i is j for i in ng for j in list(self._subdomain_data)]):
             raise ValueError("Grid already defined in MixedDimensionalGrid")
 
+        # The ids must be unique among the existing and the new subdomains.
+        known_ids = {existing_sd.id for existing_sd in self._subdomain_data}
         for sd in ng:
-            for existing_sd in self._subdomain_data:
-                if sd.id == existing_sd.id:
-                    raise ValueError(f"Subdomain's ID is not unique: {sd.id}.")
+            if sd.id in known_ids:
+                raise ValueError(f"Subdomain's ID is not unique: {sd.id}.")
+            known_ids.add(sd.id)
 
         for sd in ng:
             # Add the grid to the dictionary of subdomains with an empty data
@@ -515,7 +517,7 @@ class MixedDimensionalGrid:
         if intf in self._interface_data:
             raise ValueError("Cannot add existing interface")
 
-        if intf.id in (intf.id for intf in self._interface_data):
+        if intf.id in (other.id for other in self._interface_data):
             raise ValueError(f"Interface's ID is not unique: {intf.id}.")
 
         # The data dictionary is initialized with a single field, defining the mapping
