@@ -74,7 +74,12 @@ class LineSearchNewtonSolver(NewtonSolver):
     """Solver parameters."""
 
     def supports_distributed(self) -> bool:
-        """Not implemented and not tested in parallel."""
+        """Not implemented and not tested in parallel.
+
+        Returns:
+            False.
+
+        """
         return False
 
     @property

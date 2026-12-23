@@ -140,6 +140,9 @@ class LinearSolverBase(ABC):
         The default is False: a solver must opt in after making sure that everything it
         does is collective.
 
+        Returns:
+            True if the solver can work on a partitioned grid, False otherwise.
+
         """
         return False
 

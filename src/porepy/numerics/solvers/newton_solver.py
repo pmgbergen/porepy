@@ -115,6 +115,9 @@ class NewtonSolver(NonlinearSolverBase):
         :class:`~porepy.grids.communicator.Communicator`). This is not checked: custom
         criteria that only see local data must not be used in parallel runs.
 
+        Returns:
+            True if the linear solver supports a partitioned grid, False otherwise.
+
         """
         return self.linear_solver.supports_distributed()
 

@@ -167,7 +167,12 @@ class SequentialNonlinearSolver(NonlinearSolverBase):
         )
 
     def supports_distributed(self) -> bool:
-        """Not implemented and not tested in parallel."""
+        """Not implemented and not tested in parallel.
+
+        Returns:
+            False.
+
+        """
         return False
 
     def solve(self, model: pp.PorePyModel) -> NonlinearSolverStatus:
