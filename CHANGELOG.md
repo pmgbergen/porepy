@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1893: BUG: A copy of a grid no longer shares its history list with the original. 
 PR 1888: BLD: Change in GH codeowners 
 PR 1885: MAINT: Geothermal example is initialized to a steady state with initialization_pipeline.
 PR 1861: MAINT: Mpxa block inverter avoids oversubscription of threads in parallel loop.
