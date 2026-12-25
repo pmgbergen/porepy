@@ -174,6 +174,16 @@ def test_repr():
     g.__repr__()
 
 
+def test_copy_does_not_share_history():
+    """A failure means that changing a copied grid also changes the original."""
+    g = pp.CartGrid(np.array([2, 2]))
+    h = g.copy()
+    assert h.history == g.history
+
+    h.history.append("modified")
+    assert "modified" not in g.history
+
+
 def test_str():
     # Call str, just to see that it works
     g = pp.CartGrid(np.array([1, 1]))
