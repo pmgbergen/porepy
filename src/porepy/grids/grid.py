@@ -296,7 +296,7 @@ class Grid:
             self.face_nodes.copy(),
             self.cell_faces.copy(),
             name=self.name,
-            history=self.history,
+            history=list(self.history),
         )
         copy_attributes = [
             "cell_volumes",
