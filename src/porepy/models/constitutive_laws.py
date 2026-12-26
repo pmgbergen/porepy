@@ -2137,8 +2137,10 @@ class PeacemanWellFlux(pp.PorePyModel):
         h_list = []
         for sd in subdomains:
             if sd.dim == 0:
-                # Avoid division by zero for points. The value is not used in calling
-                # method well_flux_equation, as all wells are 1d.
+                # Avoid division by zero for points. The value is unused in
+                # well_flux_equation: primary_to_mortar_avg() only reads from the
+                # interface's primary (higher-dimensional) side, and a well is always
+                # the secondary side of its coupling.
                 h_list.append(np.array([unused_val]))
             else:
                 h_list.append(np.power(sd.cell_volumes, 1 / sd.dim))
