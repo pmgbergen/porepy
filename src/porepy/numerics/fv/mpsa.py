@@ -1412,7 +1412,7 @@ class Mpsa(Discretization):
 
         # The discretization of Hook's law will require nd^2 (that is, a gradient) per
         # sub-face per dimension
-        num_sub_face = sd.face_nodes.sum()
+        num_sub_face = sd.face_nodes.nnz
         hook_size = nd * num_sub_face * nd**2
 
         # Balancing of stresses will require 2*nd**2 (gradient on both sides) fields per

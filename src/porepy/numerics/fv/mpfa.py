@@ -1374,7 +1374,7 @@ class Mpfa(pp.FVElliptic):
 
         # The discretization of Darcy's law will require nd (that is, a gradient) per
         # sub-face.
-        num_sub_face = sd.face_nodes.sum()
+        num_sub_face = sd.face_nodes.nnz
         darcy_size = nd * num_sub_face
 
         # Balancing of fluxes will require 2*nd (gradient on both sides) fields per
