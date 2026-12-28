@@ -1248,3 +1248,20 @@ def test_split_discretization_into_parts():
     """
     discr = pp.Mpfa("flow")
     xpfa_tests.test_split_discretization_into_subproblems(discr)
+
+
+def test_discretization_keeps_order_of_face_nodes():
+    """The nodes of a face are stored in cyclic order, which the grid geometry and the
+    export to vtu depend on. The discretization should not sort them.
+    """
+    sd = pp.CartGrid([2, 2, 2])
+    sd.compute_geometry()
+    known_indices = sd.face_nodes.indices.copy()
+
+    perm = pp.SecondOrderTensor(np.ones(sd.num_cells))
+    data = pp.initialize_data(
+        {}, "flow", {"second_order_tensor": perm, "bc": pp.BoundaryCondition(sd)}
+    )
+    pp.Mpfa("flow").discretize(sd, data)
+
+    np.testing.assert_array_equal(sd.face_nodes.indices, known_indices)
