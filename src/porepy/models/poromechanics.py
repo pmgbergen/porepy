@@ -102,7 +102,8 @@ class SolidMassEquation(pp.momentum_balance.SolidMassEquation):
     """Solid mass equation for poromechanics.
 
     This is an extension of the solid mass equation in the three-field formulation of
-    the mechanics problem. The extension is the addition of the fluid pressure term.
+    the mechanics problem. The extension is the addition of the fluid pressure term and,
+    for thermoporomechanics, the thermal pressure term.
 
     """
 
@@ -112,6 +113,10 @@ class SolidMassEquation(pp.momentum_balance.SolidMassEquation):
     """The second Lamé parameter."""
     pressure: Callable[[pp.SubdomainsOrBoundaries], pp.ad.Operator]
     """Operator representing the fluid pressure.."""
+    thermal_pressure: Callable[[list[pp.Grid]], pp.ad.Operator]
+    """Thermal contribution to the total pressure. Normally provided by a mixin instance
+    of :class:`~porepy.models.constitutive_laws.ConstitutiveLawsTpsaPoromechanics`.
+    """
 
     def solid_mass_equation(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
         """Extension of the solid mass equation to the poromechanics problem [-].
@@ -130,13 +135,16 @@ class SolidMassEquation(pp.momentum_balance.SolidMassEquation):
         # balance model.
         momentum_term = super().solid_mass_equation(subdomains)
 
-        # Add the term related to the fluid pressure.
+        # Add the terms related to the fluid pressure and the temperature.
         lmbda = self.second_lame_parameter(subdomains)
         # Biot coefficient.
         biot = self.biot_coefficient(subdomains)
 
         pressure_term = self.volume_integral(
-            biot * self.pressure(subdomains) / lmbda, subdomains, 1
+            (biot * self.pressure(subdomains) + self.thermal_pressure(subdomains))
+            / lmbda,
+            subdomains,
+            1,
         )
         full_eq = momentum_term - pressure_term
 

@@ -317,6 +317,79 @@ def test_positive_p_frac_positive_opening(model_class):
     assert np.allclose(t_frac, mean_temperature, atol=temperature_deviation)
 
 
+class HeatedWestBoundary(pp.PorePyModel):
+    """Temperature increase on the west boundary, reference temperature elsewhere."""
+
+    def bc_type_fourier_flux(self, sd: pp.Grid) -> pp.BoundaryCondition:
+        return pp.BoundaryCondition(sd, self.domain_boundary_sides(sd).all_bf, "dir")
+
+    def bc_values_temperature(self, bg: pp.BoundaryGrid) -> np.ndarray:
+        values = np.full(bg.num_cells, self.reference_variable_values.temperature)
+        values[self.domain_boundary_sides(bg).west] += 10.0
+        return values
+
+
+class HeatedMatrix(
+    HeatedWestBoundary,
+    pp.model_boundary_conditions.TimeDependentMechanicalBCsDirNorthSouth,
+    model_geometries.SquareDomainOrthogonalFractures,
+    pp.Thermoporomechanics,
+):
+    """Unfractured domain with a thermal load only."""
+
+
+class HeatedMatrixTpsa(pp.poromechanics.TpsaPoromechanicsMixin, HeatedMatrix):
+    """As HeatedMatrix, with tpsa discretization of the mechanics problem."""
+
+
+def test_thermal_load_tpsa_and_mpsa():
+    """A thermal load should give the same deformation with tpsa as with mpsa.
+
+    Failure most likely means that the temperature is missing or has the wrong weight
+    in the solid mass equation (displacement) or in the porosity change from
+    displacement, both of which are specific to the tpsa formulation.
+
+    """
+    displacements, porosity_changes = [], []
+    for model_class in [HeatedMatrix, HeatedMatrixTpsa]:
+        solid = pp.SolidConstants(
+            shear_modulus=2.0,
+            lame_lambda=3.0,
+            biot_coefficient=0.8,
+            thermal_expansion=1e-2,
+        )
+        model = model_class(
+            {
+                "times_to_export": [],
+                "material_constants": {"solid": solid},
+                "fracture_indices": [],
+                # Tpsa is only consistent with Cartesian grids.
+                "grid_type": "cartesian",
+                "meshing_arguments": {"cell_size": 0.1},
+            }
+        )
+        pp.ModelRunner(model).run()
+
+        displacements.append(
+            model.equation_system.get_variable_values(
+                variables=[model.displacement_variable], time_step_index=0
+            )
+        )
+        subdomains = model.mdg.subdomains()
+        porosity_change = model.equation_system.evaluate(
+            model.porosity_change_from_displacement(subdomains)
+        )
+        # Skip the cells close to the boundary, where the temperature jump makes the
+        # divergence converge slowly.
+        x, y, _ = subdomains[0].cell_centers
+        inner = (np.abs(x - 0.5) < 0.3) & (np.abs(y - 0.5) < 0.3)
+        porosity_changes.append(porosity_change[inner])
+
+    # The discretizations differ, thus the solutions only agree up to a grid error.
+    for mpsa, tpsa in [displacements, porosity_changes]:
+        assert np.linalg.norm(tpsa - mpsa) < 0.1 * np.linalg.norm(mpsa)
+
+
 def test_robin_boundary_flux():
     """Tests model with Robin boundary conditions.
 
