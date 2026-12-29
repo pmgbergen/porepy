@@ -3679,12 +3679,15 @@ class ConstitutiveLawsTpsaPoromechanics(pp.PorePyModel):
     """Biot coefficient."""
     second_lame_parameter: Callable[[list[pp.Grid]], pp.ad.Operator]
     """Second Lame parameter."""
+    solid_thermal_expansion_tensor: Callable[[list[pp.Grid]], pp.SecondOrderTensor]
+    """Thermal expansion tensor. Only used if the model has a thermal stress."""
 
     def stress(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
         """Stress operator [Pa].
 
-        In the four-field formulation, the fluid pressure is not directly included in
-        the stress definition, but is instead included in the total pressure.
+        In the four-field formulation, the fluid pressure and the thermal stress are not
+        directly included in the stress definition, but are instead included in the
+        total pressure.
 
         The stress is the sum of the reference stress, see
         :meth:`~.LinearElasticMechanicalStress.reference_stress`,
@@ -3728,13 +3731,48 @@ class ConstitutiveLawsTpsaPoromechanics(pp.PorePyModel):
             alpha
             / lmbda
             * (
-                self.total_pressure(subdomains) + alpha * self.pressure(subdomains)
-            ).perturbation_from_reference()
+                (
+                    self.total_pressure(subdomains) + alpha * self.pressure(subdomains)
+                ).perturbation_from_reference()
+                + self.thermal_pressure(subdomains)
+            )
         )
 
         coeff.set_name("displacement_divergence Tpsa formulation")
 
         return coeff
+
+    def thermal_pressure(self, subdomains: list[pp.Grid]) -> pp.ad.Operator:
+        """Thermal contribution to the total pressure [Pa].
+
+        In the four-field formulation, isotropic stresses enter through the total
+        pressure instead of the stress. This is the counterpart of
+        :meth:`~porepy.models.constitutive_laws.ThermoPressureStress.thermal_stress`,
+        and is zero for models without a thermal stress.
+
+        Note:
+            The thermal expansion is assumed to be isotropic, as an anisotropic stress
+            cannot be represented by the (scalar) total pressure.
+
+        Parameters:
+            subdomains: List of subdomains where the thermal pressure is defined.
+
+        Returns:
+            Operator for the thermal pressure.
+
+        """
+        if not isinstance(self, ThermoPressureStress):
+            return Scalar(0)
+
+        expansion = self.solid_thermal_expansion_tensor(subdomains)
+        coefficient = pp.wrap_as_dense_ad_array(
+            expansion.values[0, 0], name="thermal_pressure_coeff", grids=subdomains
+        )
+        thermal_pressure = (
+            coefficient * self.temperature(subdomains).perturbation_from_reference()
+        )
+        thermal_pressure.set_name("thermal_pressure")
+        return thermal_pressure
 
 
 class PressureStress(LinearElasticMechanicalStress):

@@ -16,6 +16,7 @@ Breaking changes (what users must do when upgrading).
 ## Unreleased
 
 ### Changes
+PR 1896: BUG: Thermoporomechanics with the Tpsa discretization includes the thermal stress (issue 1877).
 PR 1888: BLD: Change in GH codeowners 
 PR 1885: MAINT: Geothermal example is initialized to a steady state with initialization_pipeline.
 PR 1861: MAINT: Mpxa block inverter avoids oversubscription of threads in parallel loop.
