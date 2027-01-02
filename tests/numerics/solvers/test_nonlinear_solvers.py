@@ -213,6 +213,9 @@ class MockModel:
     ):
         pass
 
+    def variable_bounds(self):
+        return {}
+
     def after_nonlinear_convergence(self):
         self.nonlinear_solver_statistics.save()
 
@@ -955,3 +958,127 @@ def test_rejected_iterate_is_not_accepted_as_converged():
     assert isinstance(status, NonlinearSolverStatusFailed)
     assert not status.is_converged()
     assert status.is_failed()
+
+
+@pytest.mark.parametrize("linear_solve_fails", [False, True])
+def test_iteration_caps_increment_of_successful_solves_only(linear_solve_fails: bool):
+    """The increment of a successful linear solve is capped to the variable bounds;
+    that of a failed one is returned as it is, for the caller to reject.
+
+    """
+
+    class FailingLinearSolver(MockLinearSolver):
+        """A mock linear solver whose every solve fails."""
+
+        def solve_linear_system(
+            self, linear_system: pp.solvers.LinearSystem
+        ) -> tuple[np.ndarray, pp.solvers.LinearSolverStatus]:
+            increment, _ = super().solve_linear_system(linear_system)
+            return increment, pp.solvers.LinearSolverStatusFailure(
+                reason="mock failure"
+            )
+
+    history = np.array([[5.0]])
+    solver = default_newton_solver(history)
+    if linear_solve_fails:
+        solver.linear_solver = FailingLinearSolver(history)
+    # Replace the cap by one that sets every entry to zero, so that a zero increment
+    # shows that the cap was applied, while the raw increment 5 from the linear solver
+    # shows that it was not. Only the increment of a successful solve should be capped.
+    solver.cap_increment_to_bounds = lambda model, increment: np.zeros_like(increment)
+
+    increment, _ = solver.iteration(MockModel())
+
+    expected = history[0] if linear_solve_fails else np.zeros(1)
+    assert np.array_equal(increment, expected)
+
+
+@pytest.mark.parametrize("first_increment_capped", [False, True])
+def test_capped_iteration_is_not_accepted_as_converged(first_increment_capped: bool):
+    """An iteration whose increment was capped does not converge, even when every
+    convergence criterion is met; the next, uncapped one does.
+
+    A failure means an iterate held on a variable bound can be accepted, with the
+    equation unbalanced where the Newton step was cut short.
+
+    """
+    # Both increments and residuals are within the tolerances of the default solver.
+    model = MockModel(residual_history=[0.5, 0.5])
+    # Only a model with bounds has its convergence held; the cap itself is mocked.
+    model.variable_bounds = lambda: {"pressure": (0.0, np.inf)}
+    solver = default_newton_solver(nonlinear_increment_history=[0.5, 0.5])
+    capped_iterations = {1} if first_increment_capped else set()
+
+    def cap_in_chosen_iterations(model, increment):
+        if solver.iteration_index in capped_iterations:
+            return increment / 2
+        return increment
+
+    solver.cap_increment_to_bounds = cap_in_chosen_iterations
+
+    status = solver.solve(model)
+
+    assert status.is_converged()
+    assert solver.iteration_index == (2 if first_increment_capped else 1)
+
+
+@pytest.mark.parametrize("restrict_to_temperature", [False, True])
+def test_cap_increment_to_bounds(restrict_to_temperature: bool):
+    """Entries leaving the box end on the bound, all others are left untouched.
+
+    The solver either acts on the full problem, or on the energy balance and the
+    temperature only. In the latter case, the increment has temperature entries only,
+    and the temperature bounds must be applied to the matching entries.
+
+    A failure in the untouched entries means the cap perturbs the Newton step where it
+    has no reason to; a failure in the capped ones means the iterate leaves the bounds
+    or, for the restricted problem, that a bound is applied to the wrong dofs.
+
+    """
+    model = pp.MassAndEnergyBalance(
+        {
+            "variable_bounds": {
+                "pressure": (0.0, np.inf),
+                "temperature": (273.0, 373.0),
+            }
+        }
+    )
+    model.prepare_simulation()
+    equation_system = model.equation_system
+    pressure_dofs = equation_system.dofs_of(["pressure"])
+    temperature_dofs = equation_system.dofs_of(["temperature"])
+
+    # Set the current iterate to a pressure of 1 and a temperature of 300 in each of
+    # the four cells.
+    iterate = np.zeros(equation_system.num_dofs())
+    iterate[pressure_dofs] = 1.0
+    iterate[temperature_dofs] = 300.0
+    equation_system.set_variable_values(iterate, iterate_index=0)
+
+    # The cap acts on the updated iterate, i.e., iterate + increment. Pressure is
+    # bounded below by 0 only: 1 - 2 = -1 is below the bound and is capped to an
+    # increment of -1, while 1 - 0.5 = 0.5 is within the bound and is kept, as are
+    # the two positive increments. Temperature is bounded to [273, 373]: 300 + 100 =
+    # 400 is capped to an increment of 73, 300 - 50 = 250 is capped to -27, while the
+    # last two are within the bounds and are kept.
+    increment = np.zeros(equation_system.num_dofs())
+    increment[pressure_dofs] = [-2.0, -0.5, 1e10, 0.1]
+    increment[temperature_dofs] = [100.0, -50.0, 10.0, 1e-3]
+    expected = np.zeros(equation_system.num_dofs())
+    expected[pressure_dofs] = [-1.0, -0.5, 1e10, 0.1]
+    expected[temperature_dofs] = [73.0, -27.0, 10.0, 1e-3]
+
+    if restrict_to_temperature:
+        solver = pp.solvers.NewtonSolver(
+            equation_tags=[pp.solvers.DefaultEquationTags.energy_balance],
+            variable_tags=[pp.solvers.DefaultVariableTags.temperature],
+        )
+        # The increment of the restricted problem holds the temperature dofs only.
+        increment = increment[temperature_dofs]
+        expected = expected[temperature_dofs]
+    else:
+        solver = pp.solvers.NewtonSolver()
+
+    capped = solver.cap_increment_to_bounds(model, increment)
+
+    assert np.array_equal(capped, expected)

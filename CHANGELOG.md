@@ -20,6 +20,7 @@ PR 1888: BLD: Change in GH codeowners
 PR 1885: MAINT: Geothermal example is initialized to a steady state with initialization_pipeline.
 PR 1861: MAINT: Mpxa block inverter avoids oversubscription of threads in parallel loop.
 PR 1858: MAINT: Maintenance of geothermal example and its tests.
+PR 1856: Models can state admissible ranges of their variables in SI units through `params["variable_bounds"]`; Newton caps each increment entry that would leave its range and does not accept an iteration that was capped. Without bounds, nothing changes.
 PR 1853: MAINT: Bespoke time stepper for geothermal example.
 PR 1852: MAINT: Apply lithostatic stress also at initial time.
 PR 1851: TST: Add tests for Anderson acceleration.
